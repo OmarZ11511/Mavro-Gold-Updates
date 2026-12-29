@@ -1,0 +1,50 @@
+name: Sign Mobile OTA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile-update.html"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip-ota-sign]')"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Sign mobile-update.html with Ed25519
+        env:
+          MAVRO_PRIVATE_PEM: ${{ secrets.MAVRO_PRIVATE_PEM }}
+        run: |
+          node -e '
+          const fs = require("fs");
+          const crypto = require("crypto");
+          if (!fs.existsSync("mobile-update.html")) process.exit(0);
+          if (!process.env.MAVRO_PRIVATE_PEM) throw new Error("Missing MAVRO_PRIVATE_PEM secret");
+          const privKey = crypto.createPrivateKey(process.env.MAVRO_PRIVATE_PEM);
+          const sigRe = /\n?<!--\s*MAVRO-OTA-SIG:([A-Za-z0-9_-]+)\s*-->\s*$/;
+          const raw = fs.readFileSync("mobile-update.html", "utf8").replace(sigRe, "");
+          const sig = crypto.sign(null, Buffer.from(raw, "utf8"), privKey).toString("base64url");
+          fs.writeFileSync("mobile-update.html", raw + "\n<!-- MAVRO-OTA-SIG:" + sig + " -->\n", "utf8");
+          console.log("Signed mobile-update.html successfully");
+          '
+
+      - name: Commit signed OTA file
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add mobile-update.html
+          if ! git diff --cached --quiet; then
+            VER=$(grep -oE 'APP_VERSION\s*=\s*"[^"]+"' mobile-update.html | head -n1 | cut -d'"' -f2)
+            git commit -m "Signed Mobile OTA ${VER:-v2.0.5} [skip-ota-sign]"
+            git push
+          fi
