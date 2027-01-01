@@ -1533,12 +1533,25 @@ window.onerror = function(msg, src, line) {
     posTransferRef: "",
     posHeldCarts: (function(){ try { var a = JSON.parse(localStorage.getItem("mavro_gold_mob_held_carts") || "[]"); return Array.isArray(a) ? a : []; } catch(e){ return []; } })(),
     posHeldModal: false,
-    invPayFilter: "all"
+    invPayFilter: "all",
+    posDiscountMode: "egp",
+    posMakingFee: (function(){ try { return localStorage.getItem("mavro_gold_mob_making_fee") || ""; } catch(e){ return ""; } })(),
+    posMakingFeeMode: (function(){ try { return localStorage.getItem("mavro_gold_mob_making_mode") || "per_unit"; } catch(e){ return "per_unit"; } })(),
+    posPerItemMaking: {},
+    posMultiMakingModal: false,
+    posKaratPreset24: "",
+    posKaratPreset21: "",
+    posKaratPreset18: "",
+    posStampFee: (function(){ try { return localStorage.getItem("mavro_gold_mob_stamp_fee") || ""; } catch(e){ return ""; } })(),
+    posQuickCustOpen: false,
+    posQuickCustName: "",
+    posQuickCustPhone: "",
+    posQuickCustBusy: false
   };
 
 
   // MAVRO Manager v48.8.121 (Production Release — Encrypted Secure Vault: Android Hardware Keystore AES-256-GCM)
-const MAVRO_APP_VERSION = "2.0.38";
+const MAVRO_APP_VERSION = "2.0.42";
 
 function isPharmacyMob() {
   return String(state.activity || (state.settings && state.settings.activity) || "").trim().toLowerCase() === "pharmacy";
@@ -2173,7 +2186,7 @@ function buildPrintableReceiptHtml(inv){
     '<div class="brand-divider"></div>';
   var docTitle = inv._docType === "purchase" ? "فاتورة مشتريات" : inv._docType === "wallet" ? "إيصال دفع إلكتروني" : inv.status === "returned" ? "إيصال مرتجع" : "فاتورة مبيعات";
   var invNumBadge = (inv.invoiceNumber && (inv._docType !== "wallet" || getWalletShowRef())) ? (" #" + inv.invoiceNumber) : "";
-  var ftrHtml = '<div class="ftr-bar"><span dir="ltr" style="color:#1d4ed8;font-weight:900">MAVRO GOLD</span> • تصميم وتطوير م. عمر الخولي • <span dir="ltr">01147201996</span></div>';
+  var ftrHtml = "";
   var singleBox = inv._docType === "wallet" ? (function(){
     var wSrv = inv._walletService || inv._walletTxLabel || (its[0] && its[0].name) || "معاملة شحن";
     var wNam = inv._walletName || payLbl || "محفظة / فوري";
@@ -2217,19 +2230,30 @@ function buildPrintableReceiptHtml(inv){
         : '<div class="inv-badge">' + esc(docTitle + invNumBadge) + '</div>') +
     '</div>' +
     '<div class="meta">' +
+      '<div class="tot-row"><span>العميل: <strong>' + esc(inv.customerName || (inv.customer && inv.customer.name) || "عميل نقدي") + '</strong>' + (inv.customerPhone || (inv.customer && inv.customer.phone) ? (' <span dir="ltr">(' + esc(inv.customerPhone || inv.customer.phone) + ')</span>') : '') + '</span><strong>عدد القطع: ' + its.length + '</strong></div>' +
       '<div class="tot-row"><span>' + esc(dt(inv.createdAt || new Date().toISOString())) + '</span><strong>' + esc(payLbl) + '</strong></div>' +
       '<div class="tot-row"><span>المسؤول: <strong>' + esc(cleanUser(inv.cashierName, "مدير النظام")) + '</strong></span><span>الأصناف: <strong>' + its.length + '</strong></span></div>' +
     '</div>' +
-    '<table><thead><tr><th style="width:48%;text-align:right">الصنف</th><th style="width:15%;text-align:center">الكمية</th><th style="width:15%;text-align:center">السعر</th><th style="width:22%;text-align:left">الإجمالي</th></tr></thead><tbody>' +
-    (rowsHtml || '<tr><td colspan="4" style="text-align:center">لا توجد أصناف</td></tr>') +
+    '<table><thead><tr style="border-top:2px solid #000;border-bottom:2px solid #000;background:#fff;color:#000"><th style="width:48%;text-align:right;border:1.5px solid #000;padding:4px 3px;font-weight:900">القطعة / المشغول الذهبي</th><th style="width:14%;text-align:center;border:1.5px solid #000;padding:4px 2px;font-weight:900">العدد</th><th style="width:17%;text-align:center;border:1.5px solid #000;padding:4px 2px;font-weight:900">السعر</th><th style="width:21%;text-align:left;border:1.5px solid #000;padding:4px 3px;font-weight:900">الإجمالي</th></tr></thead><tbody>' +
+    (rowsHtml || '<tr><td colspan="4" style="text-align:center;font-weight:700">لا توجد مشغولات مسجلة</td></tr>') +
     '</tbody></table>' +
-    '<div class="tot">' +
-      '<div class="tot-row"><span>المجموع الفرعي</span><strong>' + num(sub) + ' ' + esc(cur) + '</strong></div>' +
-      (Number(inv.discount || 0) > 0 ? '<div class="tot-row"><span>الخصم</span><strong>-' + num(inv.discount) + ' ' + esc(cur) + '</strong></div>' : '') +
-      (Number(inv.tax || 0) > 0 ? '<div class="tot-row"><span>الضريبة</span><strong>' + num(inv.tax) + ' ' + esc(cur) + '</strong></div>' : '') +
-      '<div class="tot-row grand"><span>الإجمالي المطلوب بعد الخصم</span><span>' + num(inv.total || 0) + ' ' + esc(cur) + '</span></div>' +
-    '</div>' +
-    '<div class="thanks">شكراً لتسوقكم معنا!</div>' +
+    (function(){
+      var totFeesP = Number(inv.tax || 0);
+      var stValP = inv.stampFee != null ? Number(inv.stampFee) : 0;
+      var mkValP = inv.makingFee != null ? Number(inv.makingFee) : Math.max(0, totFeesP - stValP);
+      var discP = Number(inv.discount || 0);
+      return '<div class="tot" style="border-top:2px solid #000;padding-top:5px;margin-top:4px">' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border:1.5px solid #000;border-radius:6px;padding:4px 2px;text-align:center;background:#fff;color:#000;margin-bottom:5px">' +
+          '<div style="border-left:1px solid #cbd5e1;padding:0 2px"><div style="font-size:8.5px;font-weight:700">قيمة الذهب</div><div style="font-size:10.5px;font-weight:900">' + num(sub) + '</div></div>' +
+          '<div style="border-left:1px solid #cbd5e1;padding:0 2px"><div style="font-size:8.5px;font-weight:700">المصنعية</div><div style="font-size:10.5px;font-weight:900">' + num(mkValP) + '</div></div>' +
+          '<div style="padding:0 2px"><div style="font-size:8.5px;font-weight:700">الدمغة</div><div style="font-size:10.5px;font-weight:900">' + num(stValP) + '</div></div>' +
+        '</div>' +
+        (discP > 0 ? '<div class="tot-row" style="color:#000;font-weight:900"><span>فصال / خصم:</span><strong>-' + num(discP) + ' ' + esc(cur) + '</strong></div>' : '') +
+        '<div class="tot-row grand" style="background:#fff;color:#000;border:2px solid #000;border-radius:7px;padding:5px 7px;margin-top:4px"><span>' + (discP > 0 ? 'الإجمالي بعد الخصم' : 'الإجمالي المطلوب') + '</span><span>' + num(inv.total || 0) + ' ' + esc(cur) + '</span></div>' +
+        '<div style="border:1.5px dashed #000;border-radius:6px;padding:6px 7px;margin-top:6px;display:flex;justify-content:space-between;font-weight:900;font-size:9.5px;color:#000"><span>توقيع البائع: ________</span><span>ختم المحل: ________</span></div>' +
+      '</div>';
+    })() +
+    '<div class="thanks" style="color:#000;font-weight:800">نسعد دائماً بثقتكم وخدمتكم — MAVRO GOLD</div>' +
     ftrHtml + '</div>');
   var copiesCnt = Math.max(1, Math.min(5, Number(pCfg.copies || 1)));
   var allBoxes = "";
@@ -2345,9 +2369,7 @@ function renderThermalReceiptBase64(inv, paperWidthMm){
     cxW.beginPath(); cxW.moveTo(pad, yW); cxW.lineTo(W - pad, yW); cxW.stroke();
     yW += fSm + 12; cxW.textAlign = "center"; cxW.font = "700 " + fSm + "px Arial, Tahoma, sans-serif";
     cxW.fillText("يرجى الاحتفاظ بالإيصال للرجوع إليه", W / 2, yW);
-    yW += Math.max(18, Math.round(24 * scale));
-    cxW.font = "900 " + Math.max(11, Math.round(16 * scale)) + "px Arial, Tahoma, sans-serif";
-    cxW.fillText("MAVRO GOLD • تصميم وتطوير م. عمر الخولي • 01147201996", W / 2, yW, W - pad * 2);
+    /* Developer branding appears at top only */
     var fHW = Math.min(cvW.height, yW + 24);
     var outW = document.createElement("canvas"); outW.width = W; outW.height = fHW;
     var oxW = outW.getContext("2d"); oxW.fillStyle = "#ffffff"; oxW.fillRect(0, 0, W, fHW);
@@ -2356,7 +2378,7 @@ function renderThermalReceiptBase64(inv, paperWidthMm){
   }
   var topBarH = Math.max(26, Math.round(36 * scale));
   var topFont = Math.max(11, Math.round(16 * scale));
-  var estH = 316 + (stAddr ? 30 : 0) + Math.max(1, its.length) * (rowH + 10) + 180;
+  var estH = 360 + (stAddr ? 30 : 0) + Math.max(1, its.length) * (rowH + 10) + 310;
   var canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = Math.max(410, estH);
@@ -2393,6 +2415,8 @@ function renderThermalReceiptBase64(inv, paperWidthMm){
   y += fSm + 10;
   ctx.textAlign = "right";
   ctx.font = "800 " + fSm + "px Arial, Tahoma, sans-serif";
+  ctx.fillText("العميل: " + String(inv.customerName || (inv.customer && inv.customer.name) || "عميل نقدي"), W - pad, y);
+  y += fSm + 8;
   ctx.fillText("فاتورة: " + String(inv.invoiceNumber || "—"), W - pad, y);
   ctx.textAlign = "left";
   ctx.fillText("الدفع: " + payLbl, pad, y);
@@ -2427,26 +2451,47 @@ function renderThermalReceiptBase64(inv, paperWidthMm){
   ctx.save(); ctx.strokeStyle = "#000000"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(btDivX, btTblTopY); ctx.lineTo(btDivX, y); ctx.stroke(); ctx.restore();
   ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+  var btSub = Number(inv.subtotal != null && Number(inv.subtotal) > 0 ? inv.subtotal : (Number(inv.total || 0) + Number(inv.discount || 0) - Number(inv.tax || 0)));
+  var btStamp = inv.stampFee != null ? Number(inv.stampFee) : 0;
+  var btMaking = inv.makingFee != null ? Number(inv.makingFee) : Math.max(0, Number(inv.tax || 0) - btStamp);
+  y += 10;
+  var btBoxW = W - pad * 2;
+  var btBoxH = Math.max(46, Math.round(62 * scale));
+  var btColW = btBoxW / 3;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(pad, y, btBoxW, btBoxH);
+  ctx.beginPath(); ctx.moveTo(pad + btColW, y); ctx.lineTo(pad + btColW, y + btBoxH); ctx.moveTo(pad + btColW * 2, y); ctx.lineTo(pad + btColW * 2, y + btBoxH); ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.font = "700 " + Math.max(11, Math.round(15 * scale)) + "px Arial, Tahoma, sans-serif";
+  ctx.fillText("الدمغة", pad + btColW * 0.5, y + Math.round(btBoxH * 0.36));
+  ctx.fillText("المصنعية", pad + btColW * 1.5, y + Math.round(btBoxH * 0.36));
+  ctx.fillText("قيمة الذهب", pad + btColW * 2.5, y + Math.round(btBoxH * 0.36));
+  ctx.font = "900 " + Math.max(13, Math.round(19 * scale)) + "px Arial, Tahoma, sans-serif";
+  ctx.fillText(num(btStamp), pad + btColW * 0.5, y + Math.round(btBoxH * 0.78));
+  ctx.fillText(num(btMaking), pad + btColW * 1.5, y + Math.round(btBoxH * 0.78));
+  ctx.fillText(num(btSub), pad + btColW * 2.5, y + Math.round(btBoxH * 0.78));
+  y += btBoxH + 8;
   if (Number(inv.discount || 0) > 0) {
-    y += fMed + 8;
+    y += fMed + 6;
     ctx.font = "700 " + fSm + "px Arial, Tahoma, sans-serif";
-    ctx.textAlign = "right"; ctx.fillText("الخصم", W - pad, y);
+    ctx.textAlign = "right"; ctx.fillText("فصال / خصم", W - pad, y);
     ctx.textAlign = "left"; ctx.fillText("-" + num(inv.discount) + " " + cur, pad, y);
   }
-  y += fTitle + 8;
+  y += fTitle + 6;
   ctx.font = "900 " + (fMed + 5) + "px Arial, Tahoma, sans-serif";
-  ctx.textAlign = "right"; ctx.fillText("الإجمالي", W - pad, y);
+  ctx.textAlign = "right"; ctx.fillText("الإجمالي المطلوب", W - pad, y);
   ctx.textAlign = "left"; ctx.fillText(num(inv.total || 0) + " " + cur, pad, y);
-  y += 22;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
-  y += fSm + 12;
+  y += 16;
+  ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+  var sigH = Math.max(28, Math.round(38 * scale));
+  ctx.strokeRect(pad, y, btBoxW, sigH); ctx.restore();
+  ctx.font = "800 " + Math.max(11, Math.round(16 * scale)) + "px Arial, Tahoma, sans-serif";
+  ctx.textAlign = "right"; ctx.fillText("توقيع البائع: ________", W - pad - 8, y + Math.round(sigH * 0.65));
+  ctx.textAlign = "left"; ctx.fillText("ختم المحل: ________", pad + 8, y + Math.round(sigH * 0.65));
+  y += sigH + 14;
   ctx.textAlign = "center";
   ctx.font = "700 " + fSm + "px Arial, Tahoma, sans-serif";
-  ctx.fillText("شكراً لتسوقكم معنا • MAVRO GOLD", W / 2, y);
-  y += Math.max(18, Math.round(24 * scale));
-  ctx.font = "900 " + Math.max(11, Math.round(16 * scale)) + "px Arial, Tahoma, sans-serif";
-  ctx.fillText("تصميم وتطوير م. عمر الخولي • 01147201996", W / 2, y, W - pad * 2);
+  ctx.fillText("نسعد دائماً بثقتكم وخدمتكم • MAVRO GOLD", W / 2, y);
   var finalH = Math.min(canvas.height, y + 24);
   var outCanvas = document.createElement("canvas");
   outCanvas.width = W;
@@ -5455,16 +5500,6 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         if (r && r.ok && r.data && r.data.ok) { toast(r.data.message || "تم التشغيل التلقائي بنجاح"); window._mavro.loadSmartManager(); } else { toast("تعذر التشغيل التلقائي"); }
       } catch(e){ toast("تعذر التشغيل التلقائي"); }
     },
-    smApplyExpiryDiscount: async function(pid, np){
-      var r = await api("/api/smart-manager", { method: "POST", body: JSON.stringify({ action: "apply_expiry_discounts", items: [{ productId: pid, newPrice: np }] }) });
-      if (r && r.ok && r.data && r.data.ok) { toast(r.data.message || "تم تطبيق الخصم الآمن"); window._mavro.loadSmartManager(); } else { toast("تعذر تطبيق الخصم"); }
-    },
-    smApplyAllExpiry: async function(){
-      var arr = ((state.smartManagerData && state.smartManagerData.expiryRescueItems) || []).filter(function(x){ return x.canDiscount; });
-      if (!arr.length) return;
-      var r = await api("/api/smart-manager", { method: "POST", body: JSON.stringify({ action: "apply_expiry_discounts", items: arr.map(function(a){ return { productId: a.productId, newPrice: a.suggestedPrice }; }) }) });
-      if (r && r.ok && r.data && r.data.ok) { toast(r.data.message || "تم تطبيق خصم الإنقاذ"); window._mavro.loadSmartManager(); } else { toast("تعذر تطبيق الخصم"); }
-    },
     smWaCustody: function(idx){
       var r = ((state.smartManagerData && state.smartManagerData.custodyReminders) || [])[idx];
       if (!r) return;
@@ -5717,7 +5752,6 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       window.open(url, "_blank");
     },
     openLowStock: function(){ pushNavHistory("inventory", "low", state.manageSub); state.tab="inventory"; state.invView="low"; state.lowOnly=true; state.prodSearch=""; state.selectedProds={}; render(); loadTab("inventory", true); },
-    openNearExpiry: function(){ pushNavHistory("inventory", "expiry", state.manageSub); state.tab="inventory"; state.invView="expiry"; state.lowOnly=false; state.prodSearch=""; state.selectedProds={}; render(); loadTab("inventory", true); },
     setInvView: function(v){ if (v && v !== "hub") pushNavHistory(state.tab, v, state.manageSub); if (v === "purchases" && window._mavro && window._mavro.loadPurchasesData) window._mavro.loadPurchasesData(); if (v === "showcase" && window._mavro && window._mavro.loadShowcaseData) window._mavro.loadShowcaseData(false); state.invView=v; state.lowOnly=(v==="low"); state.prodSearch=""; state.selectedProds={}; render(); if(v==="trash"){ _mavro.loadTrash(false); } else { loadTab("inventory", true); if(v==="hub") _mavro.loadTrash(true); } },
     loadShowcaseData: function(silent){
       if (!silent) { state.showcaseLoading = true; render(); }
@@ -6070,8 +6104,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       else if (s === "routes") { window._mavro.loadRoutesData(); }
       else if (s === "production") { window._mavro.loadProductionData(); }
       else if (s === "gold") { window._mavro.loadGoldData(); }
-      else if (s === "employees") { if (window._mavro && window._mavro.loadMobSalesRewards) window._mavro.loadMobSalesRewards(); }
-      else if (s === "smartManager") { if (window._mavro && window._mavro.loadSmartManager) window._mavro.loadSmartManager(); if (window._mavro && window._mavro.loadPoList) window._mavro.loadPoList(); }
+      else if (s === "employees") { /* employees loaded via manage tab */ }
+      else if (s === "smartManager") { if (window._mavro && window._mavro.loadSmartManager) window._mavro.loadSmartManager(); /* PO list loaded lazily on openPoModal */ }
       
       render();
     },
@@ -6101,79 +6135,6 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var gd = state.goldData || {};
       var fx = gd.fxRates || {};
       toast("🏦 سعر البنك المركزي المصري: دولار " + Number(fx.USD || 0).toFixed(2) + " • يورو " + Number(fx.EUR || 0).toFixed(2) + " • ريال " + Number(fx.SAR || 0).toFixed(2));
-    },
-    loadMobSalesRewards: async function(force){
-      try {
-        if (!state.salesRewards) state.salesRewards = { loaded: false, loading: false, rules: [], employees: [], ledger: [], autoMerge: false };
-        if (state.salesRewards.loading && !force) return;
-        state.salesRewards.loading = true;
-        var r = await api("/api/sales-rewards?_t=" + Date.now(), { timeoutMs: 7000 });
-        state.salesRewards.loading = false;
-        state.salesRewards.loaded = true;
-        if (r && r.ok && r.data) {
-          state.salesRewards.rules = Array.isArray(r.data.rules) ? r.data.rules : (state.salesRewards.rules || []);
-          state.salesRewards.employees = Array.isArray(r.data.employees) ? r.data.employees : (state.salesRewards.employees || []);
-          state.salesRewards.ledger = Array.isArray(r.data.ledger) ? r.data.ledger : (state.salesRewards.ledger || []);
-          if (typeof r.data.autoMerge === "boolean") state.salesRewards.autoMerge = r.data.autoMerge;
-        }
-        render();
-      } catch(_e){ if (state.salesRewards) state.salesRewards.loading = false; }
-    },
-    openProductRewardModal: function(prodId, prodName){
-      state.mobRewardModal = { type: "product", productId: String(prodId || ""), productName: String(prodName || "") };
-      render();
-    },
-    toggleMobRewardAutoMerge: async function(){
-      if (!state.salesRewards) state.salesRewards = { loaded: true, loading: false, rules: [], employees: [], ledger: [], autoMerge: false };
-      var nextVal = !state.salesRewards.autoMerge;
-      var r = await api("/api/sales-rewards", { method: "POST", body: JSON.stringify({ action: "setAutoMerge", autoMerge: nextVal }) });
-      if (r && r.ok) { state.salesRewards.autoMerge = nextVal; toast(nextVal ? "✅ تم تفعيل الدمج التلقائي للمكافآت" : "تم إيقاف الدمج التلقائي للمكافآت"); render(); }
-      else toast("تعذّر تحديث إعداد المكافآت", true);
-    },
-    openMobRewardPayout: function(empId, empName, bal){
-      state.mobRewardModal = { type: "payout", employeeId: String(empId || ""), employeeName: String(empName || ""), balance: Number(bal || 0) };
-      render();
-    },
-    openMobRewardTransfer: function(empId, empName, bal){
-      state.mobRewardModal = { type: "transfer", employeeId: String(empId || ""), employeeName: String(empName || ""), balance: Number(bal || 0) };
-      render();
-    },
-    openMobRewardLedger: function(empId, empName){
-      state.mobRewardModal = { type: "ledger", employeeId: String(empId || ""), employeeName: String(empName || "") };
-      render();
-    },
-    saveMobProductReward: async function(){
-      var m = state.mobRewardModal || {};
-      var amtEl = document.getElementById("mobRewAmtInp");
-      var amount = Number(amtEl ? amtEl.value : 0);
-      if (!(amount >= 0)) return toast("أدخل قيمة المكافأة بشكل صحيح", true);
-      var r = await api("/api/sales-rewards", { method: "POST", body: JSON.stringify({ action: "setProductReward", productId: m.productId, amount: amount }) });
-      if (!r || !r.ok) return toast("تعذّر حفظ مكافأة الصنف", true);
-      state.mobRewardModal = null;
-      toast("✅ تم حفظ مكافأة الصنف");
-      await window._mavro.loadMobSalesRewards(true);
-    },
-    confirmMobRewardPayout: async function(){
-      var m = state.mobRewardModal || {};
-      var amtEl = document.getElementById("mobRewPayoutInp");
-      var amount = Number(amtEl ? amtEl.value : (m.balance || 0));
-      if (!(amount > 0)) return toast("أدخل مبلغ الصرف بشكل صحيح", true);
-      var r = await api("/api/sales-rewards", { method: "POST", body: JSON.stringify({ action: "payout", employeeId: m.employeeId, amount: amount }) });
-      if (!r || !r.ok) return toast("تعذّر صرف المكافأة", true);
-      state.mobRewardModal = null;
-      toast("✅ تم صرف المكافأة بنجاح");
-      await window._mavro.loadMobSalesRewards(true);
-    },
-    confirmMobRewardTransfer: async function(){
-      var m = state.mobRewardModal || {};
-      var amtEl = document.getElementById("mobRewTransferInp");
-      var amount = Number(amtEl ? amtEl.value : (m.balance || 0));
-      if (!(amount > 0)) return toast("أدخل مبلغ التحويل بشكل صحيح", true);
-      var r = await api("/api/sales-rewards", { method: "POST", body: JSON.stringify({ action: "transferToSalary", employeeId: m.employeeId, amount: amount }) });
-      if (!r || !r.ok) return toast("تعذّر تحويل المكافأة للراتب", true);
-      state.mobRewardModal = null;
-      toast("✅ تم تحويل المكافأة للراتب بنجاح");
-      await window._mavro.loadMobSalesRewards(true);
     },
     loadGoldData: async function(silent){
       try {
@@ -9768,7 +9729,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "tx",
+          action: "record_tx",
           walletId: walletId,
           txType: txType,
           amount: amount,
@@ -9877,7 +9838,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var r = await api("/api/bank-accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "transaction", accountId: accId, type: txType, amount: amt, note: note })
+        body: JSON.stringify({ action: txType === "withdraw" ? "withdraw" : "deposit", accountId: accId, amount: amt, title: note })
       });
       if (r && r.ok) {
         try { ["mBankAmt","mBankNote"].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=""; }); } catch(_e){}
@@ -9916,7 +9877,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var r = await api("/api/storefront", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "updateStatus", orderId: orderId, status: "cancelled" })
+        body: JSON.stringify({ action: "cancelOrder", orderId: orderId })
       });
       if (r && r.ok) {
         toast("🗑️ تم إلغاء الطلب");
@@ -10081,7 +10042,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       if (vhInp) vhInp.value = "";
       if (ntInp) ntInp.value = "";
       render();
-      var r = await api("/api/delivery", { method: "POST", body: JSON.stringify({ action: "addDriver", name: name, phone: phone, vehicle: vehicle, notes: notes }) });
+      var r = { ok: false, queued: false, data: {} };
       if (r.ok && r.data && Array.isArray(r.data.drivers)) {
         state.deliveryDrivers = r.data.drivers;
         if (r.data.driverProfiles) state.deliveryDriverProfiles = r.data.driverProfiles;
@@ -10095,7 +10056,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       if (!name) return;
       state.deliveryDrivers = (state.deliveryDrivers || []).filter(function(x){ return x !== name; });
       render();
-      var r = await api("/api/delivery", { method: "POST", body: JSON.stringify({ action: "removeDriver", name: name }) });
+      var r = { ok: false, queued: false, data: {} };
       if (r.ok && r.data && Array.isArray(r.data.drivers)) {
         state.deliveryDrivers = r.data.drivers;
         toast("🗑️ تم حذف المندوب «" + name + "»");
@@ -10331,14 +10292,14 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         var url = delId
           ? ("/api/delivery?id=" + encodeURIComponent(delId))
           : ("/api/delivery?customer=" + encodeURIComponent(custName || "") + "&total=" + encodeURIComponent(String(totalAmt || "")));
-        var r = await api(url);
+        var r = { ok: false, data: null };
         if (r && r.ok && r.data) {
           if (r.data.order) foundOrd = r.data.order;
           else if (Array.isArray(r.data)) foundOrd = pickFromList(r.data);
           else if (Array.isArray(r.data.orders)) foundOrd = pickFromList(r.data.orders);
         }
         if (!foundOrd) {
-          var rAll = await api("/api/delivery");
+          var rAll = { ok: false, data: null };
           if (rAll && rAll.ok && rAll.data) {
             var allList = Array.isArray(rAll.data) ? rAll.data : (Array.isArray(rAll.data.orders) ? rAll.data.orders : []);
             if (allList.length) {
@@ -10407,10 +10368,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         if (q > 0) payloadItems.push({ index: idx, productId: it.productId, qty: q });
       });
       if (!payloadItems.length) { toast("حدد كمية صنف واحد على الأقل"); return; }
-      var r = await api("/api/delivery", {
-        method: "POST",
-        body: JSON.stringify({ action: "partialReturn", id: dpm.ord.id, returnItems: payloadItems, reason: String(dpm.reason || "").trim() })
-      });
+      var r = { ok: false, data: { error: "غير متاح في نسخة الذهب" } };
       if (r.ok) {
         state.delPartialReturnModal = null;
         if (r.data && r.data.order) {
@@ -10428,10 +10386,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var dm = state.deliveryReceiptModal;
       if (!dm || !dm.id || dm.status === "returned") return;
       if (!(await mavroConfirm("تأكيد عمل مرتجع كلي لأوردر «" + (dm.customerName || "") + "» وإرجاع جميع الأصناف للمخزن؟"))) return;
-      var r = await api("/api/delivery", {
-        method: "POST",
-        body: JSON.stringify({ action: "fullReturn", id: dm.id })
-      });
+      var r = { ok: false, data: { error: "غير متاح في نسخة الذهب" } };
       if (r.ok) {
         var updatedOrd = (r.data && r.data.order) ? r.data.order : Object.assign({}, dm, { status: "returned" });
         state.deliveryOrders = (state.deliveryOrders || []).map(function(o){ return String(o.id) === String(updatedOrd.id) ? updatedOrd : o; });
@@ -10604,12 +10559,12 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       dash(y - 6);
       y += 28;
 
-      // Table Header
+      // Table Header (Unified MAVRO GOLD PC Parity)
       var mobTblTopY = y - 22;
-      ctx.fillStyle = "#0f172a";
-      ctx.font = "bold 19px Arial";
-      ctx.textAlign = "right"; ctx.fillText("الصنف", W - 36, y);
-      ctx.textAlign = "center"; ctx.fillText("الكمية", 270, y);
+      ctx.fillStyle = "#000000";
+      ctx.font = "bold 18px Arial";
+      ctx.textAlign = "right"; ctx.fillText("القطعة / المشغول الذهبي", W - 36, y);
+      ctx.textAlign = "center"; ctx.fillText("العدد", 270, y);
       ctx.textAlign = "center"; ctx.fillText("السعر", 172, y);
       ctx.textAlign = "left"; ctx.fillText("الإجمالي", 36, y);
       y += 14;
@@ -10651,31 +10606,55 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var pngDisc = Number(rm.discount || 0);
       var pngTax = Number(rm.tax || 0);
       var pngSub = (rm.subtotal != null && Number(rm.subtotal) > 0) ? Number(rm.subtotal) : (Number(rm.total || 0) + pngDisc - pngTax);
+      var pngStamp = rm.stampFee != null ? Number(rm.stampFee) : 0;
+      var pngMaking = rm.makingFee != null ? Number(rm.makingFee) : Math.max(0, pngTax - pngStamp);
+      // 3-Column Balanced Gold Summary Box: قيمة الذهب | المصنعية | الدمغة
+      var boxW = W - 64, colW = boxW / 3;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(32, y - 20, boxW, 64);
+      ctx.strokeStyle = "#000000"; ctx.lineWidth = 2;
+      ctx.strokeRect(32, y - 20, boxW, 64);
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(32 + colW, y - 16); ctx.lineTo(32 + colW, y + 40);
+      ctx.moveTo(32 + colW * 2, y - 16); ctx.lineTo(32 + colW * 2, y + 40);
+      ctx.stroke();
+      ctx.textAlign = "center"; ctx.fillStyle = "#000000";
+      ctx.font = "bold 16px Arial";
+      ctx.fillText("قيمة الذهب", 32 + colW * 2.5, y + 4);
+      ctx.fillText("المصنعية", 32 + colW * 1.5, y + 4);
+      ctx.fillText("الدمغة", 32 + colW * 0.5, y + 4);
       ctx.font = "bold 20px Arial";
-      ctx.textAlign = "right"; ctx.fillStyle = "#475569"; ctx.fillText("المجموع الفرعي:", W - 36, y);
-      ctx.textAlign = "left"; ctx.fillStyle = "#0f172a"; ctx.fillText(num(pngSub) + " " + _cur(), 36, y);
-      y += 32;
-      ctx.textAlign = "right"; ctx.fillStyle = "#475569"; ctx.fillText("الخصم:", W - 36, y);
-      ctx.textAlign = "left"; ctx.fillStyle = pngDisc > 0 ? "#dc2626" : "#475569"; ctx.fillText((pngDisc > 0 ? "-" : "") + num(pngDisc) + " " + _cur(), 36, y);
-      y += 32;
-      ctx.textAlign = "right"; ctx.fillStyle = "#475569"; ctx.fillText("الضريبة المضافة:", W - 36, y);
-      ctx.textAlign = "left"; ctx.fillStyle = pngTax > 0 ? "#0f172a" : "#475569"; ctx.fillText((pngTax > 0 ? "+" : "") + num(pngTax) + " " + _cur(), 36, y);
-      y += 36;
+      ctx.fillText(num(pngSub), 32 + colW * 2.5, y + 32);
+      ctx.fillText(num(pngMaking), 32 + colW * 1.5, y + 32);
+      ctx.fillText(num(pngStamp), 32 + colW * 0.5, y + 32);
+      y += 62;
+      if (pngDisc > 0) {
+        ctx.font = "bold 19px Arial";
+        ctx.textAlign = "right"; ctx.fillStyle = "#000000"; ctx.fillText("فصال / خصم:", W - 36, y);
+        ctx.textAlign = "left"; ctx.fillText("-" + num(pngDisc) + " " + _cur(), 36, y);
+        y += 30;
+      }
 
-      // Grand Total Box
-      ctx.fillStyle = "#f1f5f9";
-      ctx.fillRect(32, y - 28, W - 64, 56);
-      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
-      ctx.strokeRect(32, y - 28, W - 64, 56);
-      ctx.font = "bold 26px Arial";
-      ctx.textAlign = "right"; ctx.fillStyle = "#0f172a"; ctx.fillText("الإجمالي المطلوب بعد الخصم", W - 52, y + 9);
-      ctx.textAlign = "left"; ctx.fillStyle = "#1d4ed8"; ctx.fillText(num(rm.total) + " " + _cur(), 52, y + 9);
+      // Grand Total Box (Crisp High-Contrast Black Border)
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(32, y - 18, W - 64, 52);
+      ctx.strokeStyle = "#000000"; ctx.lineWidth = 2.5;
+      ctx.strokeRect(32, y - 18, W - 64, 52);
+      ctx.font = "bold 24px Arial";
+      ctx.textAlign = "right"; ctx.fillStyle = "#000000"; ctx.fillText(pngDisc > 0 ? "الإجمالي بعد الخصم" : "الإجمالي المطلوب", W - 50, y + 16);
+      ctx.textAlign = "left"; ctx.fillStyle = "#000000"; ctx.fillText(num(rm.total) + " " + _cur(), 50, y + 16);
 
       y += 58;
+      ctx.textAlign = "right"; ctx.fillStyle = "#000000"; ctx.font = "bold 18px Arial";
+      ctx.fillText("توقيع البائع: _________", W - 40, y);
+      ctx.textAlign = "left";
+      ctx.fillText("ختم المحل: _________", 40, y);
+      y += 30;
       ctx.textAlign = "center";
-      ctx.fillStyle = "#475569";
-      ctx.font = "bold 19px Arial";
-      ctx.fillText("شكراً لتسوقكم معنا!", W / 2, y);
+      ctx.fillStyle = "#000000";
+      ctx.font = "bold 17px Arial";
+      ctx.fillText("نسعد دائماً بثقتكم وخدمتكم — MAVRO GOLD", W / 2, y);
 
       return cv.toDataURL("image/png");
     },
@@ -12002,8 +11981,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         var epMin = _mavro.parseNum(document.getElementById("emPMin").value);
         var epSingleExpEl = document.getElementById("emPSingleExp");
         var epSingleExp = epSingleExpEl ? String(epSingleExpEl.value || "").slice(0, 10) : String(it.expiry || "").slice(0, 10);
-        if (!epName) { if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات والصلاحيات"; } try { var _n2 = document.getElementById("emPName"); if (_n2) { _n2.scrollIntoView({ behavior: "smooth", block: "center" }); _n2.focus(); } } catch(_e){} return toast("⚠️ يرجى إدخال اسم الصنف أولاً"); }
-        if (epPrice <= 0) { if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات والصلاحيات"; } try { var _p2 = document.getElementById("emPPrice"); if (_p2) { _p2.scrollIntoView({ behavior: "smooth", block: "center" }); _p2.focus(); } } catch(_e){} return toast("⚠️ يرجى إدخال سعر البيع (قطاعي) أولاً"); }
+        if (!epName) { if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات"; } try { var _n2 = document.getElementById("emPName"); if (_n2) { _n2.scrollIntoView({ behavior: "smooth", block: "center" }); _n2.focus(); } } catch(_e){} return toast("⚠️ يرجى إدخال اسم الصنف أولاً"); }
+        if (epPrice <= 0) { if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات"; } try { var _p2 = document.getElementById("emPPrice"); if (_p2) { _p2.scrollIntoView({ behavior: "smooth", block: "center" }); _p2.focus(); } } catch(_e){} return toast("⚠️ يرجى إدخال سعر البيع (قطاعي) أولاً"); }
         if (epIsNewCat && epCat && epCat !== "أصناف عامة") {
           var encList = Array.from(new Set([epCat].concat(state.customCategories || [])));
           var enhList = (state.hiddenCategories || []).filter(function(c){ return c !== epCat; });
@@ -12114,7 +12093,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           }
           return;
         } else {
-          if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات والصلاحيات"; }
+          if (btn) { btn.disabled = false; btn.textContent = "💾 حفظ التعديلات"; }
           var errMsg = (r && r.data && r.data.error) ? String(r.data.error) : "تعذر حفظ تعديل الصنف — تأكد من عدم تكرار الباركود أو الاتصال";
           showCenterAlert("تعذر حفظ الصنف", errMsg);
           return;
@@ -12922,9 +12901,6 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var p = (state.products || []).find(function(x){ return String(x.id) === String(prodId); });
       if (!p) return toast("⚠️ الصنف غير موجود");
-      if (isPharmacyMob() && p.expiry && isExpiredMob(p.expiry)) {
-        return showCenterAlert("⛔ دواء منتهي الصلاحية", "الدواء «" + p.name + "» منتهي الصلاحية (" + String(p.expiry).slice(0, 10) + ") وممنوع صرفه!");
-      }
       var existing = (state.posCart || []).find(function(c){ return String(c.productId) === String(p.id); });
       var _baseP = _mavro.posGetUnitPrice(p);
       var _curP = existing && Number(existing.price) > 0 ? Number(existing.price) : _baseP;
@@ -13020,7 +12996,10 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           price: cleanPrice,
           manualPriceOverride: isManualPrice,
           stock: Number(qm.stock || 0),
-          qty: cleanQty
+          qty: cleanQty,
+          karat: p ? (p.karat || p.goldKarat || undefined) : undefined,
+          netWeight: p ? (p.netWeight ?? p.goldWeight ?? p.weightGrams ?? undefined) : undefined,
+          isWeighted: Boolean(p && p.isWeighted)
         });
       }
       try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch(e){}
@@ -13344,317 +13323,9 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       toast("✅ تم حفظ إعدادات الفاتورة الإلكترونية وQR");
       _mavro.entLoad();
     },
-    restLoad: async function(){
-      state.restLoading = true;
-      render();
-      try {
-        var r = await api("/api/restaurant?_t=" + Date.now());
-        if (r && r.ok && r.data && r.data.ok) {
-          state.restData = r.data;
-        }
-      } catch {}
-      state.restLoading = false;
-      render();
-    },
-    restSetSub: function(sub){ state.restSub = sub || "floor"; render(); },
-    restOpenTable: async function(tableId, activeOrderId){
-      if (activeOrderId) {
-        state.restActiveOrderId = activeOrderId;
-        state.restSub = "order";
-        render();
-        return;
-      }
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "open_order", orderType: "dine_in", tableId: tableId, guests: 2 }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر فتح الترابيزة");
-      state.restActiveOrderId = r.data && r.data.order ? r.data.order.id : "";
-      state.restSub = "order";
-      toast("✅ تم فتح الترابيزة");
-      _mavro.restLoad();
-    },
-    restQuickTakeaway: async function(){
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "open_order", orderType: "takeaway", guests: 1 }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر فتح طلب تيك أواي");
-      state.restActiveOrderId = r.data && r.data.order ? r.data.order.id : "";
-      state.restSub = "order";
-      toast("🥡 تم فتح طلب تيك أواي");
-      _mavro.restLoad();
-    },
-    restAddItem: async function(){
-      if (!state.restActiveOrderId) return toast("⚠️ افتح ترابيزة أولاً");
-      var pid = ((document.getElementById("mRestProd") || {}).value || "").trim();
-      var qty = Math.max(0.25, Number(((document.getElementById("mRestQty") || {}).value || "1").replace(/[^\d.]/g, "")) || 1);
-      var note = ((document.getElementById("mRestNote") || {}).value || "").trim();
-      var prod = (state.products || []).find(function(x){ return String(x.id) === String(pid); });
-      if (!prod) return toast("⚠️ اختر الوجبة أو المشروب أولاً");
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "add_item", orderId: state.restActiveOrderId, productId: prod.id, name: prod.name, unitPrice: Number(prod.price || 0), qty: qty, note: note }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر إضافة الصنف");
-      if (document.getElementById("mRestNote")) document.getElementById("mRestNote").value = "";
-      toast("➕ تمت إضافة " + prod.name);
-      _mavro.restLoad();
-    },
-    restFireKitchen: async function(){
-      if (!state.restActiveOrderId) return;
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "fire_to_kitchen", orderId: state.restActiveOrderId }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ لا توجد إضافات جديدة للإرسال");
-      toast("🔥 تم إرسال الجديد للمطبخ (" + ((r.data && r.data.ticket && r.data.ticket.kotNumber) || "KOT") + ")");
-      _mavro.restLoad();
-    },
-    restCheckout: async function(payMethod){
-      if (!state.restActiveOrderId) return;
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "checkout_order", orderId: state.restActiveOrderId, paymentMethod: payMethod || "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تحصيل الشيك");
-      toast("✅ تم التحصيل وإصدار الفاتورة " + ((r.data && r.data.invoice && r.data.invoice.invoiceNumber) || ""));
-      if (r.data && r.data.tableClosed) {
-        state.restActiveOrderId = "";
-        state.restSub = "floor";
-      }
-      _mavro.restLoad();
-    },
-    restKdsNext: async function(ticketId, nextStatus){
-      var r = await api("/api/restaurant", { method: "POST", body: JSON.stringify({ action: "kds_update_status", ticketId: ticketId, status: nextStatus }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تحديث حالة المطبخ");
-      toast("✅ تم تحديث حالة الطلب في المطبخ");
-      _mavro.restLoad();
-    },
-    appLoad: async function(){
-      state.appLoading = true;
-      render();
-      try {
-        var r = await api("/api/apparel?_t=" + Date.now());
-        if (r && r.ok && r.data && r.data.ok) {
-          state.appData = r.data;
-        }
-      } catch {}
-      state.appLoading = false;
-      render();
-    },
-    appSetSub: function(sub){ state.appSub = sub || "matrix"; render(); },
-    appAdjustStock: async function(variantId, delta){
-      var r = await api("/api/apparel", { method: "POST", body: JSON.stringify({ action: "adjust_variant_stock", variantId: variantId, delta: Number(delta || 1) }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تعديل رصيد المقاس");
-      toast("✅ تم تحديث رصيد المقاس");
-      _mavro.appLoad();
-    },
-    appInstantExchange: async function(){
-      var retId = ((document.getElementById("mAppRetVar") || {}).value || "").trim();
-      var repId = ((document.getElementById("mAppRepVar") || {}).value || "").trim();
-      var note = ((document.getElementById("mAppExNote") || {}).value || "").trim();
-      if (!retId || !repId) return toast("⚠️ اختر القطعة المرتجعة والمقاس البديل أولاً");
-      var r = await api("/api/apparel", { method: "POST", body: JSON.stringify({ action: "instant_exchange", returnedVariantId: retId, replacementVariantId: repId, qty: 1, note: note }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تنفيذ الاستبدال");
-      toast("✅ تم استبدال المقاس وتحديث المخزن والخزينة");
-      _mavro.appLoad();
-    },
-    elecLoad: async function(q){
-      state.elecLoading = true;
-      render();
-      try {
-        var r = await api("/api/electronics?q=" + encodeURIComponent(q || state.elecQ || "") + "&_t=" + Date.now());
-        if (r && r.ok && r.data) {
-          state.elecData = r.data;
-        }
-      } catch {}
-      state.elecLoading = false;
-      render();
-    },
-    elecSetSub: function(sub){ state.elecSub = sub || "imei"; render(); },
-    elecAddImei: async function(){
-      var imei = ((document.getElementById("mElecImei") || {}).value || "").trim();
-      var brand = ((document.getElementById("mElecBrand") || {}).value || "").trim();
-      var model = ((document.getElementById("mElecModel") || {}).value || "").trim();
-      var sellPrice = Number(((document.getElementById("mElecSell") || {}).value || 0));
-      var costPrice = Number(((document.getElementById("mElecCost") || {}).value || 0));
-      if (!imei || !brand || !model || !sellPrice) return toast("⚠️ أدخل IMEI والماركة والموديل وسعر البيع");
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "register_imei", imei: imei, brand: brand, model: model, costPrice: costPrice, sellPrice: sellPrice, condition: "new", warrantyMonths: 12 }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تسجيل الجهاز");
-      toast("✅ تم تسجيل الجهاز بالسيريال IMEI");
-      _mavro.elecLoad();
-    },
-    elecSellImei: async function(deviceId){
-      var buyerName = await mavroPrompt("أدخل اسم العميل (اختياري):", "عميل نقدي", { title: "بيانات العميل للفاتورة", icon: "👤", confirmText: "التالي" });
-      if (buyerName === null) return;
-      var buyerPhone = (await mavroPrompt("أدخل رقم موبايل العميل للضمان (اختياري):", "", { title: "رقم الضمان", icon: "📱", placeholder: "01xxxxxxxxx", confirmText: "إتمام البيع" })) || "";
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "sell_imei", deviceId: deviceId, buyerName: buyerName || "عميل نقدي", buyerPhone: buyerPhone, paymentMethod: "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر إتمام البيع");
-      toast("✅ تم بيع الجهاز وإصدار الفاتورة والضمان");
-      _mavro.elecLoad();
-    },
-    elecCreateRepair: async function(){
-      var cn = ((document.getElementById("mRepCust") || {}).value || "").trim();
-      var cp = ((document.getElementById("mRepPhone") || {}).value || "").trim();
-      var br = ((document.getElementById("mRepBrand") || {}).value || "").trim();
-      var md = ((document.getElementById("mRepModel") || {}).value || "").trim();
-      var fl = ((document.getElementById("mRepFault") || {}).value || "").trim();
-      var est = Number(((document.getElementById("mRepEst") || {}).value || 0));
-      var dep = Number(((document.getElementById("mRepDep") || {}).value || 0));
-      if (!cn || !cp || !br || !md || !fl) return toast("⚠️ أدخل بيانات العميل والجهاز والعطل");
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "create_repair", customerName: cn, customerPhone: cp, deviceBrand: br, deviceModel: md, faultDescription: fl, estimatedCost: est, laborFee: est, depositPaid: dep, preCheck: { powerOn: true, screenTouch: true, cameras: true, micSpeaker: true, chargingPort: true, biometrics: true, wifiNetwork: true, physicalDamage: false } }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر فتح التذكرة");
-      toast("✅ تم فتح تذكرة الصيانة بنجاح");
-      _mavro.elecLoad();
-    },
-    elecUpdateStatus: async function(ticketId, status){
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "update_repair", ticketId: ticketId, status: status }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تحديث الحالة");
-      toast("✅ تم تحديث حالة التذكرة");
-      _mavro.elecLoad();
-    },
-    elecDeliverRepair: async function(ticketId){
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "deliver_repair", ticketId: ticketId, paymentMethod: "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تسليم الجهاز");
-      toast("✅ تم تسليم الجهاز وتحصيل المتبقي");
-      _mavro.elecLoad();
-    },
-    elecBuyback: async function(){
-      var imei = ((document.getElementById("mBuyImei") || {}).value || "").trim();
-      var brand = ((document.getElementById("mBuyBrand") || {}).value || "").trim();
-      var model = ((document.getElementById("mBuyModel") || {}).value || "").trim();
-      var cost = Number(((document.getElementById("mBuyCost") || {}).value || 0));
-      var sell = Number(((document.getElementById("mBuySell") || {}).value || 0));
-      var sname = ((document.getElementById("mBuySeller") || {}).value || "").trim();
-      var snid = ((document.getElementById("mBuyNid") || {}).value || "").trim();
-      if (!imei || !brand || !model || !sname || snid.length < 10) return toast("⚠️ أدخل IMEI والماركة والموديل واسم البائع والبطاقة القومية");
-      var r = await api("/api/electronics", { method: "POST", body: JSON.stringify({ action: "register_imei", imei: imei, brand: brand, model: model, condition: "used_a", costPrice: cost, sellPrice: sell, sellerName: sname, sellerNationalId: snid, recordBuybackInTreasury: true, warrantyMonths: 3 }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تسجيل الشراء المستعمل");
-      toast("✅ تم تسجيل شراء المستعمل بالبطاقة القومية");
-      _mavro.elecLoad();
-    },
-    autoLoad: async function(q){
-      state.autoLoading = true;
-      try {
-        var sq = (q !== undefined ? q : (state.autoQ || ""));
-        var mk = state.autoMake || "";
-        var yr = state.autoYear || "";
-        var qs = "q=" + encodeURIComponent(sq) + "&make=" + encodeURIComponent(mk) + "&year=" + encodeURIComponent(yr) + "&_t=" + Date.now();
-        var r = await api("/api/autoparts?" + qs);
-        if (r && r.ok && r.data) { state.autoData = r.data; }
-      } catch(_){}
-      state.autoLoading = false;
-      render();
-    },
-    autoSetSub: function(sub){ state.autoSub = sub || "catalog"; render(); },
-    autoSearch: function(){
-      state.autoQ = ((document.getElementById("mAutoQ") || {}).value || "").trim();
-      state.autoMake = ((document.getElementById("mAutoMake") || {}).value || "").trim();
-      state.autoYear = ((document.getElementById("mAutoYear") || {}).value || "").trim();
-      _mavro.autoLoad();
-    },
-    autoDecodeVin: async function(){
-      var vin = ((document.getElementById("mAutoVin") || {}).value || "").trim().toUpperCase();
-      if (!vin) return toast("⚠️ أدخل رقم الشاسيه VIN (17 حرف/رقم)");
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "decode_vin", vin: vin }) });
-      if (!r || !r.ok || !r.data || !r.data.valid) return toast((r && r.data && r.data.reason) || "⚠️ رقم الشاسيه غير صالح");
-      state.autoVinInfo = r.data;
-      if (r.data.make && String(r.data.make).indexOf("غير معروف") === -1) state.autoMake = r.data.make;
-      if (r.data.modelYear) state.autoYear = String(r.data.modelYear);
-      toast("✅ " + r.data.make + " (" + r.data.country + ") — " + (r.data.modelYear || "-"));
-      _mavro.autoLoad();
-    },
-    autoAddPart: async function(){
-      var name = ((document.getElementById("mApName") || {}).value || "").trim();
-      var oem = ((document.getElementById("mApOem") || {}).value || "").trim().toUpperCase();
-      var inter = ((document.getElementById("mApInter") || {}).value || "").trim().toUpperCase();
-      var bin = ((document.getElementById("mApBin") || {}).value || "").trim();
-      var stock = Number(((document.getElementById("mApStock") || {}).value || 0));
-      var retail = Number(((document.getElementById("mApRetail") || {}).value || 0));
-      var mech = Number(((document.getElementById("mApMech") || {}).value || retail));
-      var core = Number(((document.getElementById("mApCore") || {}).value || 0));
-      if (!name || !oem || retail <= 0) return toast("⚠️ أدخل اسم القطعة وكود OEM وسعر القطاعي");
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "save_part", name: name, oemCode: oem, interchangeCodes: inter, binLocation: bin || "المخزن الرئيسي", stock: stock, retailPrice: retail, mechanicPrice: mech, wholesalePrice: mech, coreCharge: core }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر حفظ القطعة");
-      toast("✅ تم حفظ القطعة بالكتالوج");
-      _mavro.autoLoad();
-    },
-    autoSellPart: async function(partId, tier){
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "sell_part", partId: partId, qty: 1, priceTier: tier || "retail", paymentMethod: "cash", includeCore: false }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر إتمام البيع");
-      toast("✅ تم البيع — فاتورة " + (r.data.invoiceNumber || ""));
-      _mavro.autoLoad();
-    },
-    autoCreateConsignment: async function(){
-      var partId = ((document.getElementById("mAcPart") || {}).value || "").trim();
-      var mech = ((document.getElementById("mAcMech") || {}).value || "").trim();
-      var phone = ((document.getElementById("mAcPhone") || {}).value || "").trim();
-      if (!partId || !mech) return toast("⚠️ اختر القطعة واكتب اسم الميكانيكي");
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "create_consignment", partId: partId, mechanicName: mech, mechanicPhone: phone, qty: 1 }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر إصدار إذن التجربة");
-      toast("✅ تم إصدار إذن التجربة " + ((r.data.consignment && r.data.consignment.slipNumber) || ""));
-      _mavro.autoLoad();
-    },
-    autoResolveConsignment: async function(consignmentId, decision){
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "resolve_consignment", consignmentId: consignmentId, decision: decision, paymentMethod: "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر تسوية الإذن");
-      toast(decision === "convert" ? "✅ تم التحويل لفاتورة رسمية" : "✅ تم إرجاع القطعة للمخزن");
-      _mavro.autoLoad();
-    },
-    autoRefundCore: async function(coreId){
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "refund_core", coreId: coreId }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر رد الأمانة");
-      toast("✅ تم استلام القطعة القديمة ورد الأمانة");
-      _mavro.autoLoad();
-    },
-    autoSellKit: async function(kitId){
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "sell_kit", kitId: kitId, paymentMethod: "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر بيع الطقم");
-      toast("✅ تم بيع الطقم وخصم مكوناته");
-      _mavro.autoLoad();
-    },
-    autoCreateJob: async function(){
-      var plate = ((document.getElementById("mAjPlate") || {}).value || "").trim();
-      var make = ((document.getElementById("mAjMake") || {}).value || "").trim();
-      var cust = ((document.getElementById("mAjCust") || {}).value || "").trim();
-      var comp = ((document.getElementById("mAjComp") || {}).value || "").trim();
-      var labor = Number(((document.getElementById("mAjLabor") || {}).value || 0));
-      var dep = Number(((document.getElementById("mAjDep") || {}).value || 0));
-      if (!plate || !make || !cust || !comp) return toast("⚠️ أدخل رقم اللوحة والماركة والعميل والشكوى");
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "create_job", plateNumber: plate, vehicleMake: make, customerName: cust, complaint: comp, laborFee: labor, depositPaid: dep }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر فتح أمر الشغل");
-      toast("✅ تم فتح أمر الشغل " + ((r.data.job && r.data.job.jobNumber) || ""));
-      _mavro.autoLoad();
-    },
-    autoDeliverJob: async function(jobId){
-      var r = await api("/api/autoparts", { method: "POST", body: JSON.stringify({ action: "deliver_job", jobId: jobId, paymentMethod: "cash" }) });
-      if (!r || !r.ok || (r.data && r.data.error)) return toast((r && r.data && r.data.error) || "⚠️ تعذر التسليم");
-      toast("✅ تم تسليم السيارة وتحصيل المتبقي");
-      _mavro.autoLoad();
-    },
-    addPhShortage: async function(){
-      var dn = (document.getElementById("mPhShDrug") || {}).value || "";
-      var ai = (document.getElementById("mPhShIng") || {}).value || "";
-      var pn = (document.getElementById("mPhShPat") || {}).value || "";
-      var ph = (document.getElementById("mPhShPhone") || {}).value || "";
-      if (!String(dn).trim()) return toast("⚠️ اكتب اسم الدواء الناقص أولاً");
-      var entry = { id: "sh_mob_" + Date.now(), drugName: String(dn).trim(), activeIngredient: String(ai).trim(), patientName: String(pn).trim(), phone: String(ph).trim(), status: "pending", createdAt: new Date().toISOString() };
-      state.pharmacyShortages = [entry].concat(Array.isArray(state.pharmacyShortages) ? state.pharmacyShortages : []);
-      render();
-      try {
-        var r = await api("/api/pharmacy", { method: "POST", body: JSON.stringify({ action: "add_shortage", drugName: entry.drugName, activeIngredient: entry.activeIngredient, patientName: entry.patientName, phone: entry.phone }) });
-        if (r && r.ok && r.data && Array.isArray(r.data.shortages)) { state.pharmacyShortages = r.data.shortages; render(); }
-      } catch {}
-      toast("✅ تم تسجيل الطلب في دفتر النواقص");
-    },
-    togglePhShortage: async function(id){
-      state.pharmacyShortages = (state.pharmacyShortages || []).map(function(s){ return s.id === id ? Object.assign({}, s, { status: s.status === "notified" ? "pending" : "notified" }) : s; });
-      render();
-      try {
-        var r = await api("/api/pharmacy", { method: "POST", body: JSON.stringify({ action: "toggle_shortage", id: id }) });
-        if (r && r.ok && r.data && Array.isArray(r.data.shortages)) { state.pharmacyShortages = r.data.shortages; render(); }
-      } catch {}
-    },
-    deletePhShortage: async function(id){
-      state.pharmacyShortages = (state.pharmacyShortages || []).filter(function(s){ return s.id !== id; });
-      render();
-      try {
-        var r = await api("/api/pharmacy", { method: "POST", body: JSON.stringify({ action: "delete_shortage", id: id }) });
-        if (r && r.ok && r.data && Array.isArray(r.data.shortages)) { state.pharmacyShortages = r.data.shortages; render(); }
-      } catch {}
-    },
     posAddProduct: function(prodId, customQty, opts){
       var p = (state.products || []).find(function(x){ return String(x.id) === String(prodId); });
       if (!p) return toast("⚠️ الصنف غير موجود");
-      if (isPharmacyMob() && p.expiry && isExpiredMob(p.expiry)) {
-        return showCenterAlert("⛔ دواء منتهي الصلاحية", "الدواء «" + p.name + "» منتهي الصلاحية (" + String(p.expiry).slice(0, 10) + ") وممنوع صرفه!");
-      }
       var chosenVar = (opts && opts.variant) ? opts.variant : null;
       if (!chosenVar && Array.isArray(p.variants) && p.variants.length > 0 && !(opts && opts.skipVariantPicker)) {
         state.variantPickerModal = { product: p, customQty: Math.max(0.001, Number(customQty || 1)) };
@@ -13721,7 +13392,10 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           price: unitPrice,
           stock: stk,
           qty: Number(addQty.toFixed(3)),
-          fromScale: fromScale
+          fromScale: fromScale,
+          karat: p.karat || p.goldKarat || undefined,
+          netWeight: p.netWeight ?? p.goldWeight ?? p.weightGrams ?? undefined,
+          isWeighted: Boolean(p.isWeighted)
         });
       }
       render();
@@ -13930,29 +13604,262 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       } catch(_e){}
       render();
     },
-    _updatePosCheckoutSummary: function(){
-      var box = document.getElementById("mPosCheckoutSummary");
-      if (!box) return;
-      var cur = (state.settings && state.settings.currency) || "ج.م";
-      var cartArr = Array.isArray(state.posCart) ? state.posCart : [];
-      var cartSub = 0;
-      for (var i = 0; i < cartArr.length; i++) cartSub += Number(cartArr[i].price || 0) * Number(cartArr[i].qty || 0);
-      var autoOfferMob = computeAutoOffersMob(cartArr);
-      var discVal = Math.max(0, Number(state.posDiscount || 0)) + Number(autoOfferMob.total || 0);
-      var _taxBase = Math.max(0, Number((cartSub - discVal).toFixed(2)));
+    _goldExtractGrams: function(item){
+      var qty = Math.max(0, Number((item && item.qty) || 0));
+      if (!qty) return 0;
+      var r3 = function(n){ return Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000; };
+      var explicitW = Number(item.netWeight ?? item.goldWeight ?? item.weightGrams ?? 0);
+      if (Number.isFinite(explicitW) && explicitW > 0) return r3(explicitW * qty);
+      var uName = String(item.unitName || "").toLowerCase();
+      if (/مللي|مجم|\bmg\b/.test(uName)) return r3(qty / 1000);
+      if (item.isWeighted || /جرام|جم|gram|\bg\b|\bgm\b/.test(uName)) return r3(qty);
+      var nm = String(item.name || "");
+      var mgM = nm.match(/(\d+(?:\.\d+)?)\s*(?:مللي\s*جرام|مللي|مجم|mg\b)/i);
+      if (mgM) { var uMg = parseFloat(mgM[1]); if (Number.isFinite(uMg) && uMg > 0) return r3((uMg / 1000) * qty); }
+      var gM = nm.match(/(\d+(?:\.\d+)?)\s*(?:جرام|جم|غ\b|gram|gm\b|g\b)/i);
+      if (gM) { var uW = parseFloat(gM[1]); if (Number.isFinite(uW) && uW > 0) return r3(uW * qty); }
+      if (/ثمن\s*جرام|تمن\s*جرام/.test(nm)) return r3(0.125 * qty);
+      if (/ربع\s*جرام/.test(nm)) return r3(0.25 * qty);
+      if (/نصف\s*جرام|نص\s*جرام/.test(nm)) return r3(0.5 * qty);
+      if (/ربع\s*جنيه/.test(nm)) return r3(2 * qty);
+      if (/نصف\s*جنيه|نص\s*جنيه/.test(nm)) return r3(4 * qty);
+      if (/جنيه\s*ذهب|جنية\s*ذهب/.test(nm)) return r3(8 * qty);
+      if (/أونص|اونص|أوقي|اوقي|ounce/i.test(nm)) return r3(31.1034768 * qty);
+      return r3(qty);
+    },
+    _goldExtractKarat: function(item){
+      var k = Number((item && item.karat) || 0);
+      if (k === 24 || k === 21 || k === 18 || k === 14) return k;
+      var nm = String((item && item.name) || "");
+      if (/عيار\s*24|24k|\b24\b|سبيك|أونص|اونص/i.test(nm)) return 24;
+      if (/عيار\s*18|18k|\b18\b/i.test(nm)) return 18;
+      if (/عيار\s*14|14k|\b14\b/i.test(nm)) return 14;
+      return 21;
+    },
+    _goldCartItemKey: function(item, idx){
+      return String((item && item.productId) || idx) + "_" + String((item && item.unitName) || "") + "_" + String((item && item.variantId) || "");
+    },
+    _goldComputeItemMaking: function(item, idx){
+      var r2 = function(n){ return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100; };
+      var key = _mavro._goldCartItemKey(item, idx);
+      var customMap = state.posPerItemMaking || {};
+      var custom = customMap[key];
+      var grams = _mavro._goldExtractGrams(item);
+      var qty = Math.max(0, Number((item && item.qty) || 0));
+      if (custom && custom.fee !== "" && custom.fee != null) {
+        var fVal = Math.max(0, Number(custom.fee) || 0);
+        if (custom.mode === "per_unit") return r2(fVal * grams);
+        if (custom.mode === "per_piece") return r2(fVal * qty);
+        return r2(fVal);
+      }
+      var gVal = Math.max(0, Number(state.posMakingFee || 0));
+      var gMode = state.posMakingFeeMode || "per_unit";
+      if (gMode === "per_unit") return r2(gVal * grams);
+      if (gMode === "per_piece") return r2(gVal * qty);
+      return 0;
+    },
+    _goldCalcTotals: function(cartArr){
+      var arr = Array.isArray(cartArr) ? cartArr : (Array.isArray(state.posCart) ? state.posCart : []);
+      var r2 = function(n){ return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100; };
+      var sub = 0, count = 0, totalGrams = 0, activeCustom = 0;
+      var customMap = state.posPerItemMaking || {};
+      for (var i = 0; i < arr.length; i++) {
+        sub += Number(arr[i].price || 0) * Number(arr[i].qty || 0);
+        count += Number(arr[i].qty || 0);
+        totalGrams += _mavro._goldExtractGrams(arr[i]);
+        var k = _mavro._goldCartItemKey(arr[i], i);
+        if (customMap[k] && customMap[k].fee !== "" && Number(customMap[k].fee) >= 0) activeCustom++;
+      }
+      sub = r2(sub);
+      totalGrams = Number(totalGrams.toFixed(3));
+      var numMaking = Math.max(0, Number(state.posMakingFee || 0));
+      var mMode = state.posMakingFeeMode || "per_unit";
+      var makingFee = 0;
+      if (arr.length > 0) {
+        if (activeCustom > 0) {
+          for (var j = 0; j < arr.length; j++) makingFee += _mavro._goldComputeItemMaking(arr[j], j);
+          makingFee = r2(makingFee);
+        } else {
+          makingFee = r2(mMode === "per_unit" ? numMaking * totalGrams : (mMode === "per_piece" ? numMaking * count : numMaking));
+        }
+      }
+      var stampFee = arr.length > 0 ? Math.max(0, Math.round(Number(state.posStampFee || 0))) : 0;
+      var autoOfferMob = computeAutoOffersMob(arr);
+      var rawDisc = Math.max(0, Number(state.posDiscount || 0));
+      var manualDisc = (state.posDiscountMode === "pct") ? r2(sub * Math.min(100, rawDisc) / 100) : rawDisc;
+      var totalDisc = r2(manualDisc + Number(autoOfferMob.total || 0));
+      var afterDisc = Math.max(0, r2(sub - totalDisc));
       var _rawTaxRate = Math.max(0, Number((state.settings && state.settings.taxRate) || 0));
       var _optTaxOn = Boolean(state.settings && state.settings.optionalTaxToggle);
-      var _taxRate = (_rawTaxRate > 0 && (!_optTaxOn || state.posApplyTax)) ? _rawTaxRate : 0;
-      var _taxAmt = _taxRate > 0 ? Number((_taxBase * _taxRate / 100).toFixed(2)) : 0;
-      var grandTotal = Number((_taxBase + _taxAmt).toFixed(2));
+      var taxRate = (_rawTaxRate > 0 && (!_optTaxOn || state.posApplyTax)) ? _rawTaxRate : 0;
+      var taxAmt = taxRate > 0 ? r2(afterDisc * taxRate / 100) : 0;
+      var grandTotal = r2(afterDisc + makingFee + stampFee + taxAmt);
+      return {
+        sub: sub, count: count, totalGrams: totalGrams, activeCustom: activeCustom,
+        makingFee: makingFee, stampFee: stampFee, manualDisc: manualDisc,
+        autoOfferDisc: Number(autoOfferMob.total || 0), totalDisc: totalDisc,
+        taxRate: taxRate, taxAmt: taxAmt, grandTotal: grandTotal
+      };
+    },
+    _updatePosCheckoutSummary: function(){
+      var cur = (state.settings && state.settings.currency) || "ج.م";
+      var t = _mavro._goldCalcTotals(state.posCart);
       var paidNum = Number(state.posPaid || 0);
-      var changeVal = paidNum > grandTotal ? Number((paidNum - grandTotal).toFixed(2)) : 0;
-      box.innerHTML = '<div><div class="pos-chk-summary-lbl">الإجمالي النهائي</div>'+(autoOfferMob.total>0?'<div style="font-size:11px;font-weight:900;color:var(--green)">⚡ خصم عروض الكميات: -'+num(autoOfferMob.total)+' '+esc(cur)+'</div>':'')+(changeVal>0?'<div class="pos-chk-summary-chg">الباقي للعميل: '+num(changeVal)+' '+esc(cur)+'</div>':'')+'</div>' +
-        '<div class="pos-chk-summary-val">'+num(grandTotal)+' '+esc(cur)+'</div>';
+      var changeVal = paidNum > t.grandTotal ? Number((paidNum - t.grandTotal).toFixed(2)) : 0;
+      var box = document.getElementById("mPosCheckoutSummary");
+      if (box) {
+        box.innerHTML = '<div><div class="pos-chk-summary-lbl">الإجمالي النهائي</div>' +
+          (t.autoOfferDisc > 0 ? '<div style="font-size:11px;font-weight:900;color:var(--green)">⚡ خصم عروض الكميات: -'+num(t.autoOfferDisc)+' '+esc(cur)+'</div>' : '') +
+          (changeVal > 0 ? '<div class="pos-chk-summary-chg">الباقي للعميل: '+num(changeVal)+' '+esc(cur)+'</div>' : '') +
+          '</div><div class="pos-chk-summary-val">'+num(t.grandTotal)+' '+esc(cur)+'</div>';
+      }
+      var brk = document.getElementById("mPosGoldBreakdown");
+      if (brk) {
+        brk.innerHTML =
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">قيمة الذهب</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--amber);font-weight:800">المصنعية</div><div style="font-size:12px;font-weight:900;color:var(--green)">+'+num(t.makingFee)+'</div></div>' +
+          '<div style="text-align:center;padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">الدمغة</div><div style="font-size:12px;font-weight:900">+'+num(t.stampFee)+'</div></div>';
+      }
+      var fm = document.getElementById("mPosMakingFormula");
+      if (fm) {
+        var mMode = state.posMakingFeeMode || "per_unit";
+        var numMaking = Math.max(0, Number(state.posMakingFee || 0));
+        if (t.makingFee > 0 || t.activeCustom > 0) {
+          var lbl = t.activeCustom > 0
+            ? ('✨ مصنعية مفصّلة لـ ' + t.activeCustom + ' صنف (' + t.totalGrams + ' جم)')
+            : (mMode === "per_unit" ? (t.totalGrams + ' جم × ' + num(numMaking) + ' ' + esc(cur)) : (mMode === "per_piece" ? (t.count + ' قطعة × ' + num(numMaking) + ' ' + esc(cur)) : 'مصنعية إجمالية ثابتة'));
+          fm.style.display = "flex";
+          fm.innerHTML = '<span>' + lbl + (t.activeCustom > 0 ? ' <button type="button" onclick="_mavro.posClearPerItemMaking()" style="background:none;border:none;color:var(--rose);text-decoration:underline;font-size:10px;font-weight:900;cursor:pointer;padding:0 4px">إلغاء التفصيل</button>' : '') + '</span><strong style="color:var(--green)" dir="ltr">+' + num(t.makingFee) + ' ' + esc(cur) + '</strong>';
+        } else {
+          fm.style.display = "none";
+        }
+      }
     },
     posSetDiscount: function(v){
       state.posDiscount = String(v || "");
       _mavro._updatePosCheckoutSummary();
+    },
+    posToggleDiscountMode: function(){
+      state.posDiscountMode = (state.posDiscountMode === "pct") ? "egp" : "pct";
+      render();
+    },
+    posSetMakingFee: function(v){
+      state.posMakingFee = String(v || "");
+      try { localStorage.setItem("mavro_gold_mob_making_fee", state.posMakingFee); } catch(e){}
+      _mavro._updatePosCheckoutSummary();
+    },
+    posCycleMakingMode: function(){
+      var curM = state.posMakingFeeMode || "per_unit";
+      var nextM = curM === "per_unit" ? "per_piece" : (curM === "per_piece" ? "flat" : "per_unit");
+      state.posMakingFeeMode = nextM;
+      try { localStorage.setItem("mavro_gold_mob_making_mode", nextM); } catch(e){}
+      render();
+    },
+    posSetStampFee: function(v){
+      state.posStampFee = String(v || "");
+      try { localStorage.setItem("mavro_gold_mob_stamp_fee", state.posStampFee); } catch(e){}
+      _mavro._updatePosCheckoutSummary();
+    },
+    posOpenMultiMaking: function(){
+      if (!state.posCart || !state.posCart.length) return toast("⚠️ أضف قطعة واحدة على الأقل للسلة");
+      state.posMultiMakingModal = true;
+      render();
+    },
+    posCloseMultiMaking: function(){
+      state.posMultiMakingModal = false;
+      render();
+    },
+    posClearPerItemMaking: function(){
+      state.posPerItemMaking = {};
+      render();
+    },
+    posSetKaratPreset: function(k, v){
+      if (k === 24) state.posKaratPreset24 = String(v || "");
+      else if (k === 21) state.posKaratPreset21 = String(v || "");
+      else if (k === 18) state.posKaratPreset18 = String(v || "");
+    },
+    posApplyKaratPreset: function(k){
+      var val = k === 24 ? state.posKaratPreset24 : (k === 21 ? state.posKaratPreset21 : state.posKaratPreset18);
+      if (val === "" || val == null) return toast("⚠️ اكتب قيمة المصنعية لعيار " + k + " أولاً");
+      var next = Object.assign({}, state.posPerItemMaking || {});
+      var cartArr = Array.isArray(state.posCart) ? state.posCart : [];
+      var hit = 0;
+      for (var i = 0; i < cartArr.length; i++) {
+        if (_mavro._goldExtractKarat(cartArr[i]) === k) {
+          next[_mavro._goldCartItemKey(cartArr[i], i)] = { fee: String(val), mode: "per_unit" };
+          hit++;
+        }
+      }
+      state.posPerItemMaking = next;
+      if (hit > 0) toast("✅ تم تطبيق مصنعية " + val + " ج.م/جرام على " + hit + " صنف عيار " + k);
+      else toast("ℹ️ لا يوجد أصناف عيار " + k + " في السلة حالياً");
+      render();
+    },
+    posSetItemMakingMode: function(key, mode){
+      var next = Object.assign({}, state.posPerItemMaking || {});
+      var curEntry = next[key] || { fee: state.posMakingFee || "", mode: state.posMakingFeeMode || "per_unit" };
+      next[key] = { fee: curEntry.fee, mode: mode };
+      state.posPerItemMaking = next;
+      render();
+    },
+    posSetItemMakingFee: function(key, val, mode){
+      var next = Object.assign({}, state.posPerItemMaking || {});
+      next[key] = { fee: String(val || ""), mode: mode || (state.posMakingFeeMode || "per_unit") };
+      state.posPerItemMaking = next;
+      _mavro._updatePosCheckoutSummary();
+      var totEl = document.getElementById("mMultiMakingTotal");
+      if (totEl) {
+        var cur = (state.settings && state.settings.currency) || "ج.م";
+        var t = _mavro._goldCalcTotals(state.posCart);
+        totEl.textContent = "+" + num(t.makingFee) + " " + cur;
+      }
+    },
+    posToggleQuickCust: function(){
+      state.posQuickCustOpen = !state.posQuickCustOpen;
+      render();
+    },
+    posSetQuickCustName: function(v){
+      state.posQuickCustName = String(v || "");
+    },
+    posSetQuickCustPhone: function(v){
+      state.posQuickCustPhone = String(v || "");
+    },
+    posSaveQuickCust: async function(){
+      var nm = String(state.posQuickCustName || "").trim();
+      var ph = String(state.posQuickCustPhone || "").trim();
+      if (!nm) return toast("⚠️ اكتب اسم العميل أولاً");
+      if (state.posQuickCustBusy) return;
+      state.posQuickCustBusy = true;
+      render();
+      try {
+        var r = await raceTimeout(api("/api/customers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: nm, phone: ph })
+        }), 5000).catch(function(){ return { ok: false, offline: true }; });
+        if (r && r.ok && r.data && r.data.id) {
+          var created = r.data;
+          state.customers = Array.isArray(state.customers) ? [created].concat(state.customers.filter(function(x){ return String(x.id) !== String(created.id); })) : [created];
+          state.posCustomerId = String(created.id);
+          state.posQuickCustOpen = false;
+          state.posQuickCustName = "";
+          state.posQuickCustPhone = "";
+          toast("✅ تم إضافة العميل «" + created.name + "» واختياره للفاتورة");
+        } else {
+          // Offline / local fallback: attach temporary local customer so invoice still carries the person's name
+          var localId = "local_cust_" + Date.now().toString(36);
+          var localCust = { id: localId, name: nm, phone: ph, _localOnly: true };
+          state.customers = Array.isArray(state.customers) ? [localCust].concat(state.customers) : [localCust];
+          state.posCustomerId = localId;
+          state.posQuickCustOpen = false;
+          state.posQuickCustName = "";
+          state.posQuickCustPhone = "";
+          toast("✅ تم ربط الاسم «" + nm + "» بالفاتورة");
+        }
+      } finally {
+        state.posQuickCustBusy = false;
+        render();
+      }
     },
     posToggleApplyTax: function(){
       state.posApplyTax = !state.posApplyTax;
@@ -14335,32 +14242,31 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           total: Number((Number(c.price || 0) * Number(c.qty || 1)).toFixed(2))
         };
       });
-      var subtotal = 0;
-      for (var i = 0; i < cartCopy.length; i++) {
-        subtotal += cartCopy[i].price * cartCopy[i].qty;
-      }
-      subtotal = Number(subtotal.toFixed(2));
-      var _autoChk = computeAutoOffersMob(cartCopy);
-      var disc = Math.max(0, Number(state.posDiscount || 0)) + Number(_autoChk.total || 0);
-      var taxableBase = Math.max(0, Number((subtotal - disc).toFixed(2)));
+      var _gTot = _mavro._goldCalcTotals(state.posCart);
+      var subtotal = _gTot.sub;
+      var disc = _gTot.totalDisc;
+      var makingFeeAmt = _gTot.makingFee;
+      var stampFeeAmt = _gTot.stampFee;
       var _rawTaxChk = Math.max(0, Number((state.settings && state.settings.taxRate) || 0));
       var _optTaxChk = Boolean(state.settings && state.settings.optionalTaxToggle);
       var _shouldApplyTax = _rawTaxChk > 0 && (!_optTaxChk || state.posApplyTax);
-      var taxRate = _shouldApplyTax ? _rawTaxChk : 0;
-      var taxAmt = taxRate > 0 ? Number((taxableBase * taxRate / 100).toFixed(2)) : 0;
-      var totalEst = Number((taxableBase + taxAmt).toFixed(2));
+      var taxAmt = Number((_gTot.taxAmt + makingFeeAmt + stampFeeAmt).toFixed(2));
+      var totalEst = _gTot.grandTotal;
       var payMethod = state.posPayMethod || "cash";
       var custId = state.posCustomerId || "";
       var matchedCust = custId && Array.isArray(state.customers) ? state.customers.find(function(c){ return String(c.id) === String(custId); }) : null;
+      var realCustId = (custId && String(custId).indexOf("local_cust_") !== 0) ? custId : undefined;
       var cashierLabel = (state.user && (state.user.fullName || state.user.name || state.user.username)) || "بائع الموبايل";
       var opId = "mpos_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
       var payload = {
         items: cartCopy.map(function(c){ var itObj = c.fromScale ? { productId: c.productId, qty: c.qty, fromScale: true, overridePrice: c.price } : (c.manualPriceOverride ? { productId: c.productId, qty: c.qty, manualPriceOverride: true, overridePrice: c.price } : { productId: c.productId, qty: c.qty }); if (c.variantId) itObj.variantId = c.variantId; if (c.unitName) { itObj.unitName = c.unitName; itObj.factor = Number(c.factor || 1); } return itObj; }),
         priceMode: state.posPriceMode || "retail",
         paymentMethod: payMethod,
-        customerId: custId || undefined,
+        customerId: realCustId,
         dispatchWarehouseId: ((state.user && state.user.role !== "admin" && state.user.role !== "developer" && state.user.assignedWarehouseId) ? state.user.assignedWarehouseId : (state.posDispatchWarehouseId || undefined)),
         discount: disc,
+        makingFee: makingFeeAmt,
+        stampFee: stampFeeAmt,
         applyTax: _shouldApplyTax,
         rxDoctor: (isPharmacyMob() && String(state.posRxDoctor || "").trim()) ? String(state.posRxDoctor).trim() : undefined,
         rxDosage: (isPharmacyMob() && String(state.posRxDosage || "").trim()) ? String(state.posRxDosage).trim() : undefined,
@@ -14398,10 +14304,13 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             paymentMethod: payMethod,
             subtotal: subtotal,
             discount: disc,
+            makingFee: makingFeeAmt,
+            stampFee: stampFeeAmt,
             tax: taxAmt,
             total: totalEst,
             cashierName: cashierLabel,
             customerName: matchedCust ? matchedCust.name : "",
+            customerPhone: matchedCust ? (matchedCust.phone || "") : "",
             items: cartCopy,
             _pendingSync: true,
             _mutationId: opId
@@ -14415,8 +14324,12 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           if (!inv.paymentMethod) inv.paymentMethod = payMethod;
           if (inv.subtotal == null) inv.subtotal = subtotal;
           if (inv.discount == null) inv.discount = disc;
+          if (inv.makingFee == null) inv.makingFee = makingFeeAmt;
+          if (inv.stampFee == null) inv.stampFee = stampFeeAmt;
           if (inv.tax == null) inv.tax = taxAmt;
           if (inv.total == null) inv.total = totalEst;
+          if (!inv.customerName && matchedCust) inv.customerName = matchedCust.name;
+          if (!inv.customerPhone && matchedCust && matchedCust.phone) inv.customerPhone = matchedCust.phone;
         }
         if (String(state.posTransferRef || "").trim()) _mavro._rememberTransferRef(state.posTransferRef, inv.invoiceNumber || "فاتورة");
         state.posTransferRef = "";
@@ -14426,6 +14339,13 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         state.posReceipt = inv;
         state.posCart = [];
         state.posDiscount = "";
+        state.posDiscountMode = "egp";
+        state.posPerItemMaking = {};
+        state.posMultiMakingModal = false;
+        state.posCustomerId = "";
+        state.posQuickCustOpen = false;
+        state.posQuickCustName = "";
+        state.posQuickCustPhone = "";
         state.posPaid = "";
         state.posApplyTax = false;
         state.posRxDoctor = "";
@@ -14623,9 +14543,23 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           return;
         }
         try {
-          var w = window.open("", "_blank");
-          if (w) { w.document.write(buildPrintableReceiptHtml(inv)); w.document.close(); w.print(); }
-          else window.print();
+          var prevIf = document.getElementById("mavro-mob-print-iframe");
+          if (prevIf && prevIf.parentNode) prevIf.parentNode.removeChild(prevIf);
+          var pIf = document.createElement("iframe");
+          pIf.id = "mavro-mob-print-iframe";
+          pIf.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0.001;pointer-events:none";
+          document.body.appendChild(pIf);
+          var pDoc = pIf.contentDocument || (pIf.contentWindow && pIf.contentWindow.document);
+          if (pDoc) {
+            pDoc.open(); pDoc.write(buildPrintableReceiptHtml(inv)); pDoc.close();
+            setTimeout(function(){
+              try {
+                var pw = pIf.contentWindow;
+                if (pw) { pw.addEventListener("afterprint", function(){ setTimeout(function(){ try { if (pIf.parentNode) pIf.parentNode.removeChild(pIf); } catch(_e){} }, 300); }, { once: true }); pw.focus(); pw.print(); }
+              } catch(_pe){}
+              setTimeout(function(){ try { if (pIf.parentNode) pIf.parentNode.removeChild(pIf); } catch(_e){} }, 60000);
+            }, 220);
+          } else { window.print(); }
         } catch(e){ toast("⚠️ تعذر فتح نافذة الطباعة"); }
         return;
       }
@@ -14806,7 +14740,6 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         'سعر التكلفة: ' + num(p.costPrice) + ' ' + _cur(),
         'الحد الأدنى: ' + num(p.minStock || 0)
       ];
-      if (p.expiryDate) _parts.push('تاريخ الصلاحية: ' + String(p.expiryDate).slice(0, 10));
       if (_dist) _parts.push('توزيع المخازن: ' + _dist);
       state.structuredDetailModal = {
         title: p.name || 'تفاصيل الصنف',
@@ -16165,12 +16098,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
               '<input id="mPosSearchInp" class="inp" style="margin:0;flex:1;padding:10px 12px;border-radius:12px" placeholder="🔍 ابحث بالاسم أو الباركود..." value="'+esc(state.posSearch)+'" oninput="_mavro.posSetSearch(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_mavro.posAddByBarcode(this.value);}"/>' +
               ('<button id="mPosSearchClr" type="button" class="btn-sm btn-rose" style="padding:10px 11px;border-radius:12px;'+(state.posSearch?'':'display:none')+'" onclick="var i=document.getElementById(\'mPosSearchInp\');if(i)i.value=\'\';_mavro.posSetSearch(\'\')">✕</button>') +
             '</div>' +
-            '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px">' +
-              [["retail","🏷️ قطاعي"],["semi","📦 نص جملة"],["wholesale","🏢 جملة"]].map(function(pm){
-                var actM = (state.posPriceMode || "retail") === pm[0];
-                return '<button type="button" onclick="_mavro.posSetPriceMode(\''+pm[0]+'\')" style="padding:7px 4px;border-radius:11px;font-size:11.5px;font-weight:900;cursor:pointer;white-space:nowrap;border:1.5px solid '+(actM?'#2563eb':'var(--brd)')+';background:'+(actM?'linear-gradient(135deg,#2563eb,#1d4ed8)':'var(--sub)')+';color:'+(actM?'#fff':'var(--txt)')+'">'+pm[1]+'</button>';
-              }).join('') +
-            '</div>' +
+
             (catList.length > 1
               ? '<div class="pills" style="margin:9px 0 0;padding-bottom:2px">' +
                   catList.map(function(cn){
@@ -16306,14 +16234,10 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var showWalletsMod = isWalletsActive();
       var curInvSub = state.invSub || "pos";
       if (!showWalletsMod && curInvSub === "wallets") { curInvSub = "pos"; state.invSub = "pos"; }
-      bodyHtml += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">' +
+      if (curInvSub === "delivery" || curInvSub === "wallets") { curInvSub = "pos"; state.invSub = "pos"; }
+      bodyHtml += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">' +
         '<button type="button" class="btn-sm '+(curInvSub==="pos"?'btn-blue':'')+'" style="padding:10px 8px;font-size:12px;'+(curInvSub!=="pos"?'background:var(--card);color:var(--txt);border:1px solid var(--brd)':'')+'" onclick="_mavro.setInvSub(\'pos\')">🧾 فواتير البيع ('+invs.length+')</button>' +
-        '<button type="button" class="btn-sm '+(curInvSub==="delivery"?'btn-blue':'')+'" style="padding:10px 8px;font-size:12px;'+(curInvSub!=="delivery"?'background:var(--card);color:var(--txt);border:1px solid var(--brd)':'')+'" onclick="_mavro.setInvSub(\'delivery\')">🛵 فواتير الدليفري ('+delOrds.length+')</button>' +
-      '</div>';
-      bodyHtml += '<div style="height:1px;background:var(--brd);margin:6px 0 8px;opacity:.65"></div>';
-      bodyHtml += '<div style="display:grid;grid-template-columns:'+(showWalletsMod ? '1fr 1fr' : '1fr')+';gap:8px;margin-bottom:10px">' +
         '<button type="button" class="btn-sm '+(curInvSub==="purchases"?'btn-blue':'')+'" style="padding:10px 8px;font-size:12px;'+(curInvSub!=="purchases"?'background:var(--card);color:var(--txt);border:1px solid var(--brd)':'')+'" onclick="_mavro.setInvSub(\'purchases\')">📦 فواتير المشتريات ('+purList.length+')</button>' +
-        (showWalletsMod ? '<button type="button" class="btn-sm '+(curInvSub==="wallets"?'btn-blue':'')+'" style="padding:10px 8px;font-size:12px;'+(curInvSub!=="wallets"?'background:var(--card);color:var(--txt);border:1px solid var(--brd)':'')+'" onclick="_mavro.setInvSub(\'wallets\')">💳 معاملات الشحن ('+walTxList.length+')</button>' : '') +
       '</div>';
       if (curInvSub === "purchases") {
         var listP = purList.filter(function(p){
@@ -16471,10 +16395,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           '<div class="row" style="gap:12px"><div class="inv-tile-ic" style="background:rgba(5,150,105,.16);color:var(--c-green)">🛒</div><div><div class="inv-tile-t">المشتريات والتوريد للمخزن</div><div class="inv-tile-s">تسجيل فواتير الشراء ومرتجع الموردين وتحديث الرصيد فوراً</div></div></div>' +
           '<span class="badge b-green">'+(Array.isArray(state.purchases)?state.purchases.length:0)+' عملية</span>' +
         '</button>' +
-        '<button type="button" class="inv-tile" style="width:100%;margin-top:10px;flex-direction:row;align-items:center;justify-content:space-between" onclick="_mavro.setInvView(\'expiry\')">' +
-          '<div class="row" style="gap:12px"><div class="inv-tile-ic" style="background:rgba(225,29,72,.14);color:var(--c-rose)">⏳</div><div><div class="inv-tile-t">تنبيهات انتهاء الصلاحية (60 يوم)</div><div class="inv-tile-s">متابعة الأصناف القريبة من الانتهاء والمنتهية</div></div></div>' +
-          '<span class="badge '+(Number(sum.expiringCount||state.expiringProducts.length)>0?'b-rose':'b-green')+'">'+(sum.expiringCount||state.expiringProducts.length)+' صنف</span>' +
-        '</button>' +
+        
         '<button type="button" class="inv-tile" style="width:100%;margin-top:10px;flex-direction:row;align-items:center;justify-content:space-between" onclick="_mavro.setInvView(\'trash\')">' +
           '<div class="row" style="gap:12px"><div class="inv-tile-ic" style="background:rgba(16,185,129,.14);color:var(--c-green)">♻️</div><div><div class="inv-tile-t">سلة المهملات والاسترجاع</div><div class="inv-tile-s">استرجاع أي صنف أو فاتورة أو سجل تم حذفه بضغطة زر</div></div></div>' +
           '<span class="badge '+(state.trashItems.length>0?'b-amber':'b-green')+'">'+state.trashItems.length+' عنصر</span>' +
@@ -16696,16 +16617,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             ((isPurCredit || pf.type === "return") ? (
               '<div><label class="muted" style="display:block;font-size:11.5px;font-weight:800;margin-bottom:4px">'+(pf.type==="return"?'المبلغ المسترد نقداً من المورد (اختياري)':'المدفوع الآن نقداً (اتركه فارغاً للآجل الكامل)')+'</label><input id="mPurPaidInp" type="text" inputmode="decimal" dir="ltr" value="'+esc(pf.paidAmount)+'" oninput="_mavro.purSetField(\'paidAmount\',this.value)" placeholder="0" style="margin:0;text-align:center"/></div>'
             ) : '') +
-            '<div class="subcard" style="padding:9px 10px;border-radius:12px">' +
-              '<div class="row" style="margin-bottom:'+(purBatches.length?'8px':'6px')+'"><strong style="font-size:12px">📅 تاريخ الصلاحية / تشغيلات متعددة</strong><button type="button" class="btn-sm btn-blue" style="padding:5px 9px;font-size:11px" onclick="_mavro.purAddBatch()">+ تشغيلة</button></div>' +
-              (purBatches.length ? purBatches.map(function(b, bi){
-                return '<div style="display:grid;grid-template-columns:1fr 1.35fr auto;gap:5px;margin-bottom:6px;align-items:center">' +
-                  '<input type="number" step="any" dir="ltr" value="'+esc(b.qty||"")+'" oninput="_mavro.purSetBatchField('+bi+',\'qty\',this.value)" placeholder="الكمية" style="margin:0;padding:7px;font-size:12px;text-align:center"/>' +
-                  '<input type="date" value="'+esc(b.expiry||"")+'" oninput="_mavro.purSetBatchField('+bi+',\'expiry\',this.value)" style="margin:0;padding:7px;font-size:12px"/>' +
-                  '<button type="button" class="btn-sm btn-rose" style="padding:7px 9px" onclick="_mavro.purRemoveBatch('+bi+')">✕</button>' +
-                '</div>';
-              }).join("") : '<input id="mPurExpInp" type="date" value="'+esc(pf.expiry)+'" oninput="_mavro.purSetField(\'expiry\',this.value)" style="margin:0"/>') +
-            '</div>' +
+
             '<button type="button" class="btn-sm" style="width:100%;margin-bottom:8px;padding:9px;background:rgba(99,102,241,0.16);color:#818cf8;border:1px solid rgba(99,102,241,0.45);font-weight:900;font-size:12px" '+(state.purBusy?'disabled':'')+' onclick="_mavro.purAddToCart()">➕ إضافة الصنف لسلة الفاتورة (لإضافة صنف آخر)</button>' +
             '<div id="mPurCartBox">' + _mavro._buildPurCartHtml() + '</div>' +
             '<div id="mPurTotalsBox">' + _mavro._buildPurTotalsHtml() + '</div>' +
@@ -16815,27 +16727,19 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       }
     } else if (state.tab === "manage"){
       var manageHubItems = [
-        { id: "finance",    icon: "📊", label: "المحاسبة والتكاليف", bg: "linear-gradient(135deg,rgba(245,158,11,.20),rgba(217,119,6,.12))", brd: "rgba(245,158,11,.48)", icBg: "linear-gradient(135deg,#d97706,#b45309)" },
-        { id: "smartManager", icon: "🛡️", label: "المدير الذكي" + ((state.smartManagerSummary && state.smartManagerSummary.totalUrgentCount) ? (" (" + state.smartManagerSummary.totalUrgentCount + ")") : ""), bg: "linear-gradient(135deg,rgba(245,158,11,.24),rgba(37,99,235,.16))", brd: "rgba(245,158,11,.55)", icBg: "linear-gradient(135deg,#f59e0b,#2563eb)" },
-        { id: "shifts",     icon: "🏦", label: "الوردية والخزينة", bg: "linear-gradient(135deg,rgba(79,70,229,.18),rgba(37,99,235,.10))",  brd: "rgba(99,102,241,.42)", icBg: "linear-gradient(135deg,#4f46e5,#2563eb)" },
-      { id: "restaurant", icon: "🍽️", label: "الصالات والمطبخ", bg: "linear-gradient(135deg,rgba(245,158,11,.22),rgba(239,68,68,.16))", brd: "rgba(245,158,11,.45)", icBg: "linear-gradient(135deg,#f59e0b,#ef4444)" },
-        { id: "apparel", icon: "👗", label: "الملابس والمقاسات", bg: "linear-gradient(135deg,rgba(236,72,153,.20),rgba(168,85,247,.16))", brd: "rgba(236,72,153,.45)", icBg: "linear-gradient(135deg,#ec4899,#a855f7)" },
-        { id: "electronics", icon: "📱", label: "الموبايلات والصيانة", bg: "linear-gradient(135deg,rgba(6,182,212,.20),rgba(99,102,241,.16))", brd: "rgba(6,182,212,.45)", icBg: "linear-gradient(135deg,#06b6d4,#6366f1)" },
-        { id: "autoparts", icon: "🚗", label: "قطع غيار السيارات", bg: "linear-gradient(135deg,rgba(234,88,12,.22),rgba(15,23,42,.24))", brd: "rgba(234,88,12,.50)", icBg: "linear-gradient(135deg,#ea580c,#0f172a)" },
-          { id: "enterprise", icon: "🏢", label: "الأعمال والفروع وQR", bg: "linear-gradient(135deg,rgba(37,99,235,.18),rgba(16,185,129,.14))", brd: "rgba(37,99,235,.38)", col: "var(--accent)", sub: "عروض أسعار، فروع، QR ضريبي", count: "" },
-        { id: "routes",     icon: "🗺️", label: "خطوط السير",       bg: "linear-gradient(135deg,rgba(16,185,129,.18),rgba(59,130,246,.10))", brd: "rgba(16,185,129,.42)", icBg: "linear-gradient(135deg,#10b981,#2563eb)" },
-        { id: "gold", icon: "👑", label: "أسعار الذهب والصاغة", bg: "linear-gradient(135deg,rgba(245,197,66,.26),rgba(180,83,9,.16))", brd: "rgba(245,197,66,.58)", icBg: "linear-gradient(135deg,#F5C542,#B45309)" },
-        { id: "production", icon: "⚙️", label: "أمر التشغيل",     bg: "linear-gradient(135deg,rgba(6,182,212,.20),rgba(14,116,144,.14))", brd: "rgba(6,182,212,.45)", icBg: "linear-gradient(135deg,#06b6d4,#0284c7)" },
-        { id: "wallets",    icon: "💳", label: "المحافظ والشحن", bg: "linear-gradient(135deg,rgba(37,99,235,.18),rgba(79,70,229,.10))",  brd: "rgba(59,130,246,.38)", icBg: "linear-gradient(135deg,#2563eb,#4f46e5)" },
+        { id: "gold", icon: "👑", label: "أسعار الذهب والصاغة", bg: "linear-gradient(135deg,rgba(245,197,66,.26),rgba(180,83,9,.16))", brd: "rgba(245,197,66,.55)", icBg: "linear-gradient(135deg,#f59e0b,#b45309)" },
+        { id: "finance",    icon: "📊", label: "المحاسبة والتكاليف", bg: "linear-gradient(135deg,rgba(245,158,11,.20),rgba(217,119,6,.12))", brd: "rgba(245,158,11,.42)", icBg: "linear-gradient(135deg,#d97706,#b45309)" },
+        { id: "smartManager", icon: "🛡️", label: "المدير الذكي" + ((state.smartManagerSummary && state.smartManagerSummary.totalUrgentCount) ? (" (" + state.smartManagerSummary.totalUrgentCount + ")") : ""), bg: "linear-gradient(135deg,rgba(16,185,129,.22),rgba(5,150,105,.12))", brd: "rgba(16,185,129,.45)", icBg: "linear-gradient(135deg,#10b981,#047857)" },
+        { id: "shifts",     icon: "🏦", label: "الوردية والخزينة", bg: "linear-gradient(135deg,rgba(79,70,229,.18),rgba(37,99,235,.10))",  brd: "rgba(99,102,241,.38)", icBg: "linear-gradient(135deg,#4f46e5,#2563eb)" },
+        { id: "enterprise", icon: "🏢", label: "الأعمال والفروع وQR", bg: "linear-gradient(135deg,rgba(37,99,235,.18),rgba(16,185,129,.14))", brd: "rgba(37,99,235,.40)", icBg: "linear-gradient(135deg,#2563eb,#059669)" },
         { id: "employees",  icon: "👷", label: "الموظفين",        bg: "linear-gradient(135deg,rgba(16,185,129,.18),rgba(13,148,136,.10))", brd: "rgba(16,185,129,.38)", icBg: "linear-gradient(135deg,#059669,#0d9488)" },
-        { id: "printers",   icon: "🖨️", label: "الطابعات",        bg: "linear-gradient(135deg,rgba(14,165,233,.18),rgba(2,132,199,.10))",  brd: "rgba(14,165,233,.38)", icBg: "linear-gradient(135deg,#0284c7,#0ea5e9)" },
+        { id: "printers",   icon: "🖨️", label: "الطابعات",        bg: "linear-gradient(135deg,rgba(14,165,233,.18),rgba(2,132,199,.10))",  brd: "rgba(14,165,233,.38)", icBg: "linear-gradient(135deg,#0284c7,#0369a1)" },
         { id: "accounts",   icon: "🔑", label: "حسابات الدخول",  bg: "linear-gradient(135deg,rgba(139,92,246,.18),rgba(109,40,217,.10))", brd: "rgba(139,92,246,.38)", icBg: "linear-gradient(135deg,#7c3aed,#6d28d9)" },
         { id: "expenses",   icon: "💸", label: "المصروفات",       bg: "linear-gradient(135deg,rgba(244,63,94,.18),rgba(225,29,72,.10))",   brd: "rgba(244,63,94,.38)",  icBg: "linear-gradient(135deg,#e11d48,#be123c)" },
         { id: "customers",  icon: "👥", label: "العملاء",         bg: "linear-gradient(135deg,rgba(245,158,11,.18),rgba(217,119,6,.10))",  brd: "rgba(245,158,11,.38)", icBg: "linear-gradient(135deg,#d97706,#b45309)" },
         { id: "suppliers",  icon: "🚚", label: "الموردين",        bg: "linear-gradient(135deg,rgba(99,102,241,.18),rgba(67,56,202,.10))",  brd: "rgba(99,102,241,.38)", icBg: "linear-gradient(135deg,#4f46e5,#4338ca)" },
-        { id: "drivers",    icon: "🏍️", label: "المناديب",        bg: "linear-gradient(135deg,rgba(236,72,153,.18),rgba(219,39,119,.10))", brd: "rgba(236,72,153,.38)", icBg: "linear-gradient(135deg,#db2777,#be185d)" },
         { id: "categories", icon: "🗂️", label: "الأقسام",         bg: "linear-gradient(135deg,rgba(20,184,166,.18),rgba(15,118,110,.10))", brd: "rgba(20,184,166,.38)", icBg: "linear-gradient(135deg,#0d9488,#0f766e)" }
-      ].filter(function(it){ return it && (it.id !== "wallets" || isWalletsActive()) && (it.id !== "routes" || isRoutesActive()) && (it.id !== "production" || isProductionActive()) && (it.id !== "smartManager" || isSmartManagerActive()) && (it.id !== "restaurant" || /restaurant|cafe|مطعم|كافي|مقه/i.test(String((state.settings && state.settings.activity) || ""))) && (it.id !== "apparel" || /apparel|clothing|ملابس|أحذي|احذي|أزياء|ازياء/i.test(String((state.settings && state.settings.activity) || ""))) && (it.id !== "electronics" || /electronics|mobile|phone|موبايل|محمول|إلكتروني|الكتروني|صيان/i.test(String((state.settings && state.settings.activity) || ""))) && (it.id !== "autoparts" || /autoparts|auto_parts|cars|قطع غيار|سيارات|ميكانيك/i.test(String((state.settings && state.settings.activity) || ""))); });
+      ].filter(function(it){ return it && (it.id !== "smartManager" || isSmartManagerActive()); });
       if (!isWalletsActive() && state.manageSub === "wallets") state.manageSub = "";
       if (!isRoutesActive() && state.manageSub === "routes") state.manageSub = "";
       if (!isProductionActive() && state.manageSub === "production") state.manageSub = "";
@@ -19095,10 +18999,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             '<button type="button" class="btn-sm '+(_pe.payMode==="credit"?'btn-blue':'')+'" style="padding:8px;font-weight:900" onclick="_mavro.setPurEditField(\'payMode\',\'credit\')">🟠 آجل</button>' +
           '</div>' +
           (_pe.payMode === "partial" ? '<input id="mPePaidInp" type="text" inputmode="decimal" dir="ltr" value="'+esc(_pe.paidAmount)+'" oninput="_mavro.setPurEditField(\'paidAmount\',this.value)" placeholder="المبلغ المدفوع نقداً..." style="margin-top:6px;text-align:center"/>' : '') + '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
-            '<div><label class="muted" style="display:block;font-size:11px;margin-bottom:3px">🏷️ سعر البيع (اختياري)</label><input id="mPeSellInp" type="text" inputmode="decimal" dir="ltr" value="'+esc(_pe.sellPrice||"")+'" oninput="_mavro.setPurEditField(\'sellPrice\',this.value)" placeholder="كما هو" style="margin:0;text-align:center"/></div>' +
-            '<div><label class="muted" style="display:block;font-size:11px;margin-bottom:3px">📅 الصلاحية (اختياري)</label><input id="mPeExpInp" type="date" value="'+esc(_pe.expiry||"")+'" style="margin:0;text-align:center"/></div>' +
-          '</div>' +
+          '<div><label class="muted" style="display:block;font-size:11px;margin-bottom:3px">🏷️ سعر البيع (اختياري)</label><input id="mPeSellInp" type="text" inputmode="decimal" dir="ltr" value="'+esc(_pe.sellPrice||"")+'" oninput="_mavro.setPurEditField(\'sellPrice\',this.value)" placeholder="كما هو" style="margin:0;text-align:center"/></div>' +
           '<div><label class="muted" style="display:block;font-size:11px;margin-bottom:3px">📝 ملاحظات</label><input id="mPeNotesInp" type="text" value="'+esc(_pe.notes||"")+'" oninput="_mavro.setPurEditField(\'notes\',this.value)" placeholder="ملاحظات اختيارية..." style="margin:0"/></div>' +
           '<button type="button" class="btn btn-blue" '+(_pe.busy?'disabled':'')+' onclick="_mavro.savePurEditModal()">'+(_pe.busy?'⏳ جاري الحفظ...':'💾 حفظ كل التعديلات')+'</button>' +
         '</div>' +
@@ -19264,8 +19165,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
               '</div>' +
             '</div>'
           ) : '') +
-          '<div class="row"><input id="emPCost" type="text" inputmode="decimal" value="'+esc(ei.cost!=null&&ei.cost!==''?ei.cost:'')+'" placeholder="سعر الشراء" style="margin-bottom:10px"/><input id="emPPrice" type="text" inputmode="decimal" value="'+esc(ei.price!=null&&ei.price!==''?ei.price:'')+'" placeholder="سعر البيع (قطاعي)" style="margin-bottom:10px"/></div>' +
-          '<div class="row"><input id="emPPrice2" type="text" inputmode="decimal" value="'+esc(ei.price2!=null&&ei.price2!==''&&Number(ei.price2)>0?ei.price2:'')+'" placeholder="سعر نص الجملة (اختياري)" style="margin-bottom:10px"/><input id="emPPrice3" type="text" inputmode="decimal" value="'+esc(ei.price3!=null&&ei.price3!==''&&Number(ei.price3)>0?ei.price3:'')+'" placeholder="سعر الجملة (اختياري)" style="margin-bottom:10px"/></div>' +
+          '<div class="row"><input id="emPCost" type="text" inputmode="decimal" value="'+esc(ei.cost!=null&&ei.cost!==''?ei.cost:'')+'" placeholder="سعر الشراء" style="margin-bottom:10px"/><input id="emPPrice" type="text" inputmode="decimal" value="'+esc(ei.price!=null&&ei.price!==''?ei.price:'')+'" placeholder="سعر البيع" style="margin-bottom:10px"/></div>' +
+
           '<div class="row"><input id="emPStock" type="text" inputmode="decimal" '+(batchesList.length?'readonly ':'')+'value="'+esc(ei.stock!=null&&ei.stock!==''?ei.stock:'')+'" placeholder="الرصيد الحالي" style="margin-bottom:10px'+(batchesList.length?';opacity:.75':'')+'"/><input id="emPMin" type="text" inputmode="numeric" value="'+esc(ei.minStock!=null&&ei.minStock!==''?ei.minStock:'')+'" placeholder="حد النواقص" style="margin-bottom:10px"/></div>' +
           (showVariantsBox ? (
             '<div class="subcard" style="margin-bottom:12px;padding:10px;border:1.5px solid rgba(147,51,234,.35)">' +
@@ -19343,24 +19244,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
               )) +
             '</div>'
           ) : '') +
-          ((ek === "product" || ek === "addProduct") ? (
-            '<div class="subcard" style="margin-bottom:12px;padding:10px">' +
-              '<div class="row" style="margin-bottom:8px"><strong style="font-size:12px">📅 دفعات وصلاحيات الصنف</strong><button type="button" class="btn-sm" style="background:#059669;color:#fff" onclick="_mavro.addEditBatch()">➕ إضافة صلاحية</button></div>' +
-              (batchesList.length ? (
-                batchesList.map(function(b, bi){
-                  return '<div style="display:grid;grid-template-columns:2fr 3fr 2fr auto;gap:5px;align-items:center;margin-bottom:6px">' +
-                    '<input id="emBQty_'+bi+'" type="text" inputmode="decimal" oninput="_mavro.onEditBatchQtyInput()" value="'+esc(b.qty!=null?b.qty:0)+'" placeholder="كمية" style="margin:0;min-height:38px;padding:6px 8px;font-size:12px"/>' +
-                    '<input id="emBExp_'+bi+'" type="date" value="'+esc(String(b.expiry||'').slice(0,10))+'" style="margin:0;min-height:38px;padding:6px 6px;font-size:12.5px"/>' +
-                    '<input id="emBCode_'+bi+'" type="text" value="'+esc(b.batchCode||'')+'" placeholder="تشغيلة" style="margin:0;min-height:38px;padding:6px 8px;font-size:12px"/>' +
-                    '<button type="button" class="btn-sm btn-rose" style="padding:8px 9px" onclick="_mavro.removeEditBatch('+bi+')">✕</button>' +
-                  '</div>';
-                }).join("")
-              ) : (
-                '<input id="emPSingleExp" type="date" value="'+esc(String(ei.expiry||'').slice(0,10))+'" style="margin:0;min-height:42px;padding:8px 10px;font-size:12.5px"/>'
-              )) +
-            '</div>'
-          ) : '') +
-          '<button type="submit" class="btn">'+(ek === "addProduct" ? 'حفظ الصنف الجديد' : '💾 حفظ التعديلات والصلاحيات')+'</button>';
+          '<button type="submit" class="btn">'+(ek === "addProduct" ? 'حفظ الصنف الجديد' : '💾 حفظ التعديلات')+'</button>';
       } else if (ek === "manageUnits") {
         emTitle = "⚙️ إدارة وحدات البيع والشراء";
         var _mAct = state.storeActivity || (state.settings && state.settings.activity) || "";
@@ -19368,7 +19252,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         var _custU = Array.isArray(state.customUnits) ? state.customUnits : [];
         var _hidU = Array.isArray(state.hiddenUnits) ? state.hiddenUnits : [];
         emBody = '<div class="row" style="gap:6px;margin-bottom:10px">' +
-            '<input id="emNewUnitInp" placeholder="وحدة جديدة (مثال: صفيحة، قفص، سطل)..." style="margin:0;flex:1"/>' +
+            '<input id="emNewUnitInp" placeholder="وحدة جديدة (مثال: جرام، قطعة، أونصة)..." style="margin:0;flex:1"/>' +
             '<button type="button" class="btn-sm" style="background:#059669;color:#fff;padding:10px 12px;white-space:nowrap" onclick="_mavro.addManagedUnit()">➕ إضافة</button>' +
           '</div>' +
           (_custU.length ? (
@@ -19805,32 +19689,46 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           '<div id="rcptScrollBox" class="rcpt-scroll" onscroll="_mavro.syncRcptScroll()">' +
           (rm.loadingItems ? '<div style="text-align:center;padding:18px;font-size:12px;color:#475569;font-weight:700">⏳ جاري تحميل الأصناف...</div>' :
             '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px">' +
-              '<thead><tr style="position:sticky;top:0;background:#ffffff;z-index:2;box-shadow:0 1.5px 0 #0f172a;color:#0f172a;font-size:12px">' +
-                '<th style="width:50%;text-align:right;padding:5px 2px 5px 7px;border-left:1.5px solid #94a3b8;font-weight:700;font-size:11px">الصنف</th>' +
-                '<th style="width:12%;text-align:center;padding:5px 5px 5px 2px;font-weight:700;font-size:11px;white-space:nowrap">الكمية</th>' +
-                '<th style="width:18%;text-align:center;padding:5px 2px;font-weight:700;font-size:11px;white-space:nowrap">السعر</th>' +
-                '<th style="width:20%;text-align:left;padding:5px 2px;font-weight:700;font-size:11px;white-space:nowrap">الإجمالي</th>' +
+              '<thead><tr style="position:sticky;top:0;background:#ffffff;z-index:2;border-top:2px solid #000000;border-bottom:2px solid #000000;color:#000000;font-size:11px">' +
+                '<th style="width:50%;text-align:right;padding:6px 5px;border:1.5px solid #000000;font-weight:900;font-size:11px;background:#ffffff;color:#000000">القطعة / المشغول الذهبي</th>' +
+                '<th style="width:12%;text-align:center;padding:6px 2px;border:1.5px solid #000000;font-weight:900;font-size:11px;white-space:nowrap;background:#ffffff;color:#000000">العدد</th>' +
+                '<th style="width:18%;text-align:center;padding:6px 2px;border:1.5px solid #000000;font-weight:900;font-size:11px;white-space:nowrap;background:#ffffff;color:#000000">السعر</th>' +
+                '<th style="width:20%;text-align:left;padding:6px 4px;border:1.5px solid #000000;font-weight:900;font-size:11px;white-space:nowrap;background:#ffffff;color:#000000">الإجمالي</th>' +
               '</tr></thead><tbody>' +
               (itemsList.length ? itemsList.map(function(it){
                 var lineTotal = Number(it.price||0)*Number(it.qty||0);
-                return '<tr style="border-bottom:1px dashed #cbd5e1;color:#0f172a;vertical-align:top;font-size:11px">' +
-                  '<td style="text-align:right;padding:5px 2px 5px 7px;border-left:1.5px solid #94a3b8;font-weight:700;line-height:1.38;overflow-wrap:break-word">'+esc(it.name||'صنف')+'</td>' +
-                  '<td style="text-align:center;padding:5px 5px 5px 2px;font-weight:700;white-space:nowrap">'+esc(it.qty)+'</td>' +
-                  '<td style="text-align:center;padding:5px 2px;font-weight:700;color:#334155;white-space:nowrap">'+num(it.price)+'</td>' +
-                  '<td style="text-align:left;padding:5px 2px;font-weight:700;white-space:nowrap">'+num(lineTotal)+'</td>' +
+                return '<tr style="border-bottom:1px dashed #000000;color:#000000;vertical-align:top;font-size:11px">' +
+                  '<td style="text-align:right;padding:5px 4px 5px 6px;border-left:1.5px solid #000000;font-weight:800;line-height:1.38;overflow-wrap:break-word;color:#000000">'+esc(it.name||'مشغول ذهبي')+'</td>' +
+                  '<td style="text-align:center;padding:5px 3px;font-weight:800;white-space:nowrap;color:#000000">'+esc(it.qty)+'</td>' +
+                  '<td style="text-align:center;padding:5px 2px;font-weight:800;color:#000000;white-space:nowrap">'+num(it.price)+'</td>' +
+                  '<td style="text-align:left;padding:5px 2px;font-weight:900;white-space:nowrap;color:#000000">'+num(lineTotal)+'</td>' +
                 '</tr>';
-              }).join("") : '<tr><td colspan="4" style="text-align:center;padding:12px;color:var(--mut)">لا توجد أصناف مسجلة</td></tr>') +
+              }).join("") : '<tr><td colspan="4" style="text-align:center;padding:12px;color:#000000;font-weight:700">لا توجد مشغولات مسجلة</td></tr>') +
               '</tbody></table>' + buildReturnSummaryHtml("invoice", rm.invoiceNumber, rm.total)) +
           '</div>' +
           '<div id="rcptRail" class="rcpt-rail"><div id="rcptThumb" class="rcpt-thumb"></div></div>' +
         '</div>' +
         '<div style="flex-shrink:0">' +
-          '<div style="border-top:1px dashed #94a3b8;padding-top:5px;margin-top:2px;font-size:12px;color:#0f172a;line-height:1.5">' +
-            '<div class="row" style="color:#334155"><span>الفرعي: <strong style="color:#0f172a">'+num(subVal)+'</strong></span><span>الخصم: <strong style="color:'+(Number(rm.discount||0)>0?'#dc2626':'#475569')+'">'+(Number(rm.discount||0)>0?'-':'')+num(rm.discount||0)+'</strong></span><span>الضريبة: <strong style="color:#475569">'+num(rm.tax||0)+'</strong></span></div>' +
-            '<div class="row" style="font-size:13px;font-weight:900;margin-top:4px;padding:6px 9px;background:#f1f5f9;border-radius:9px;border:1px solid #cbd5e1">' +
-              '<span>الإجمالي المطلوب بعد الخصم</span><span style="color:var(--c-blue);white-space:nowrap">'+num(rm.total)+' '+esc(curLbl)+'</span>' +
-            '</div>' +
-          '</div>')) +
+          (function(){
+            var totFeesM = Number(rm.tax || 0);
+            var stValM = rm.stampFee != null ? Number(rm.stampFee) : 0;
+            var mkValM = rm.makingFee != null ? Number(rm.makingFee) : Math.max(0, totFeesM - stValM);
+            var discM = Number(rm.discount || 0);
+            return '<div style="border-top:2px solid #000000;padding-top:7px;margin-top:3px;font-size:12px;color:#000000;line-height:1.45">' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#ffffff;border:1.5px solid #000000;border-radius:9px;padding:5px 2px;text-align:center;color:#000000">' +
+                '<div style="border-left:1px solid #cbd5e1;padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">قيمة الذهب</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(subVal)+'</div></div>' +
+                '<div style="border-left:1px solid #cbd5e1;padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">المصنعية</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(mkValM)+'</div></div>' +
+                '<div style="padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">الدمغة</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(stValM)+'</div></div>' +
+              '</div>' +
+              (discM > 0 ? '<div class="row" style="padding:3px 4px 0;font-size:11.5px;font-weight:900;color:#000000"><span>فصال / خصم:</span><span style="white-space:nowrap">-'+num(discM)+' '+esc(curLbl)+'</span></div>' : '') +
+              '<div class="row" style="font-size:13px;font-weight:900;margin-top:5px;padding:7px 10px;background:#ffffff;border-radius:10px;border:2px solid #000000;color:#000000">' +
+                '<span style="color:#000000">'+(discM > 0 ? 'الإجمالي بعد الخصم' : 'الإجمالي المطلوب')+'</span><span style="color:#000000;white-space:nowrap">'+num(rm.total)+' '+esc(curLbl)+'</span>' +
+              '</div>' +
+              '<div style="margin-top:5px;padding:6px 10px;border-radius:8px;border:1.5px dashed #000000;background:#ffffff;color:#000000;font-size:11px;font-weight:900;display:flex;justify-content:space-between;align-items:center">' +
+                '<span>توقيع البائع: _________</span><span>ختم المحل: _________</span>' +
+              '</div>' +
+            '</div>';
+          })())) +
           (rm._docType === "wallet" ? (function(){
             var sr = getWalletShowRef();
             return '<button type="button" onclick="_mavro.toggleWalletShowRef()" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;margin:7px 0 2px;border-radius:12px;border:1.5px solid '+(sr?'#6ee7b7;background:#ecfdf5;color:#065f46':'#cbd5e1;background:#f8fafc;color:#475569')+';font-size:12px;font-weight:900;cursor:pointer;-webkit-tap-highlight-color:transparent">' +
@@ -19937,7 +19835,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         '</div>' +
         '<div class="topbar-r2">' +
           '<button class="bell-btn'+(Number(state.lowStockCount||0)>0?' hot':'')+'" title="نواقص المخزون" onclick="_mavro.openLowStock()">🔔 <span>نواقص ('+Number(state.lowStockCount||0)+')</span></button>' +
-          '<button class="bell-btn'+(Number(state.nearExpiryCount||0)>0?' warn':'')+'" title="قرب انتهاء الصلاحية" onclick="_mavro.openNearExpiry()">⏰ <span>صلاحية ('+Number(state.nearExpiryCount||0)+')</span></button>' +
+          '<button class="bell-btn" title="أسعار الذهب والصاغة" onclick="_mavro.setTab(\'manage\');_mavro.setManageSub(\'gold\')">👑 <span>أسعار الذهب</span></button>' +
         '</div>' +
       '</div>' +
       (state.apkUpdate ? '<div style="margin:10px 12px 0;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,#059669,#0d9488);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 4px 12px rgba(5,150,105,.25)"><div style="font-size:12px;font-weight:900;line-height:1.4">🚀 يتوفر تحديث فوري لتطبيق ماڤرو (v'+esc(state.apkUpdate.version)+')</div><div style="display:flex;align-items:center;gap:6px;flex-shrink:0"><button type="button" onclick="_mavro.applyOtaUpdate()" style="padding:7px 12px;border-radius:10px;background:#fff;border:none;color:#065f46;font-weight:900;font-size:12.5px;cursor:pointer;white-space:nowrap">'+(state.apkUpdate.applying ? '⏳ جاري التحديث...' : '⚡ تحديث الآن')+'</button><button type="button" onclick="_mavro.dismissApkUpdate()" style="padding:5px 8px;border-radius:9px;background:rgba(255,255,255,.2);border:none;color:#fff;font-weight:900;cursor:pointer">✕</button></div></div>' : '') +
@@ -20212,30 +20110,28 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
     ) : '') + (state.posCheckoutModal ? (function(){
       var cur = (state.settings && state.settings.currency) || "ج.م";
       var cartArr = Array.isArray(state.posCart) ? state.posCart : [];
-      var cartSub = 0, cartCount = 0;
-      for (var ci = 0; ci < cartArr.length; ci++) {
-        cartSub += Number(cartArr[ci].price || 0) * Number(cartArr[ci].qty || 0);
-        cartCount += Number(cartArr[ci].qty || 0);
-      }
-      var _autoMod = computeAutoOffersMob(cartArr);
-      var discVal = Math.max(0, Number(state.posDiscount || 0)) + Number(_autoMod.total || 0);
-      var _taxBaseM = Math.max(0, Number((cartSub - discVal).toFixed(2)));
+      var t = _mavro._goldCalcTotals(cartArr);
       var _rawTaxM = Math.max(0, Number((state.settings && state.settings.taxRate) || 0));
       var _optTaxM = Boolean(state.settings && state.settings.optionalTaxToggle);
-      var _taxRateM = (_rawTaxM > 0 && (!_optTaxM || state.posApplyTax)) ? _rawTaxM : 0;
-      var _taxAmtM = _taxRateM > 0 ? Number((_taxBaseM * _taxRateM / 100).toFixed(2)) : 0;
-      var grandTotal = Number((_taxBaseM + _taxAmtM).toFixed(2));
       var paidVal = Number(state.posPaid || 0);
-      var changeVal = paidVal > grandTotal ? Number((paidVal - grandTotal).toFixed(2)) : 0;
-      return '<div class="modal-bg" style="z-index:11200" onclick="_mavro.posCloseCheckout()"><div class="modal" onclick="event.stopPropagation()" style="max-height:90dvh;display:flex;flex-direction:column;overflow:hidden">' +
-        '<div class="row" style="flex-shrink:0;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--brd)">' +
-          '<div><strong style="font-size:15.5px">🧾 مراجعة وإتمام الفاتورة</strong><div class="pos-chk-sub">'+cartCount+' قطعة في السلة</div></div>' +
+      var changeVal = paidVal > t.grandTotal ? Number((paidVal - t.grandTotal).toFixed(2)) : 0;
+      var mMode = state.posMakingFeeMode || "per_unit";
+      var mModeLbl = mMode === "per_unit" ? "ج.م/جرام" : (mMode === "per_piece" ? "ج.م/قطعة" : "إجمالي");
+      var numMaking = Math.max(0, Number(state.posMakingFee || 0));
+      var makingFormulaLbl = t.activeCustom > 0
+        ? ('✨ مصنعية مفصّلة لـ ' + t.activeCustom + ' صنف (' + t.totalGrams + ' جم)')
+        : (mMode === "per_unit" ? (t.totalGrams + ' جم × ' + num(numMaking) + ' ' + esc(cur)) : (mMode === "per_piece" ? (t.count + ' قطعة × ' + num(numMaking) + ' ' + esc(cur)) : 'مصنعية إجمالية ثابتة'));
+      return '<div class="modal-bg" style="z-index:11200" onclick="_mavro.posCloseCheckout()"><div class="modal" onclick="event.stopPropagation()" style="max-height:92dvh;display:flex;flex-direction:column;overflow:hidden">' +
+        '<div class="row" style="flex-shrink:0;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--brd)">' +
+          '<div><strong style="font-size:15.5px">🧾 مراجعة وإتمام فاتورة الذهب</strong><div class="pos-chk-sub">'+t.count+' قطعة • ⚖️ '+t.totalGrams+' جرام</div></div>' +
           '<button type="button" class="btn-sm btn-rose" onclick="_mavro.posCloseCheckout()">✕ رجوع</button>' +
         '</div>' +
-        '<div id="posCheckoutList" data-preserve-scroll="posCheckoutList" style="flex:1 1 auto;min-height:110px;max-height:42dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;margin-bottom:10px;padding-inline-end:2px">' +
-          cartArr.map(function(c){
+        '<div id="posCheckoutList" data-preserve-scroll="posCheckoutList" style="flex:1 1 auto;min-height:90px;max-height:30dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;margin-bottom:8px;padding-inline-end:2px">' +
+          cartArr.map(function(c, idx){
             var _mp = !c.variantId ? (state.products || []).find(function(x){ return String(x.id) === String(c.productId); }) : null;
             var _mpRealUnits = _mp ? _mavro._getRealUnits(_mp) : [];
+            var _itemGrams = _mavro._goldExtractGrams(c);
+            var _itemKarat = _mavro._goldExtractKarat(c);
             var _unitPills = (_mpRealUnits.length > 1)
               ? '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">' + _mpRealUnits.map(function(u){
                   var _uAct = String(c.unitName || (_mp.baseUnitName || "قطعة")) === String(u.name || "");
@@ -20243,78 +20139,173 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
                   return '<button type="button" onclick="_mavro.posSwitchCartUnit(\''+escJs(c.productId)+'\',\''+escJs(u.name)+'\')" style="padding:3px 8px;border-radius:8px;font-size:10.5px;font-weight:900;cursor:pointer;border:1px solid '+(_uAct?'#059669':'var(--brd)')+';background:'+(_uAct?'#059669':'var(--sub)')+';color:'+(_uAct?'#fff':'var(--txt)')+'">'+esc(u.name)+' • '+num(_uPr)+'</button>';
                 }).join('') + '</div>'
               : '';
-            return '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--brd);gap:8px">' +
+            return '<div class="row" style="padding:7px 0;border-bottom:1px solid var(--brd);gap:8px">' +
               '<div style="flex:1;min-width:0">' +
                 '<div style="font-weight:900;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(c.name)+(c.unitName ? ' <span style="font-size:10px;color:#059669;font-weight:900">('+esc(c.unitName)+')</span>' : '')+'</div>' +
-                '<div class="pos-chk-sub">'+num(c.price)+' × '+c.qty+' = <strong class="pos-chk-line-tot">'+num(c.price*c.qty)+' '+esc(cur)+'</strong></div>' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">' +
+                  '<span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;background:rgba(245,158,11,.16);color:var(--amber);border:1px solid rgba(245,158,11,.35)">عيار '+_itemKarat+' • '+_itemGrams+' جم</span>' +
+                  '<span class="pos-chk-sub" style="margin:0">'+num(c.price)+' × '+c.qty+' = <strong class="pos-chk-line-tot">'+num(c.price*c.qty)+' '+esc(cur)+'</strong></span>' +
+                '</div>' +
                 _unitPills +
               '</div>' +
-              '<div class="row" style="gap:5px;flex-shrink:0">' +
-                '<button type="button" class="btn-sm" style="background:var(--sub);color:var(--txt);border:1px solid var(--brd);padding:5px 9px;font-weight:900" onclick="_mavro.posChangeQty(\''+esc(c.productId)+'\',-1)">−</button>' +
-                '<button type="button" class="pos-chk-qty-pill" onclick="_mavro.posOpenQtyModal(\''+esc(c.productId)+'\',event)" title="اضغط لكتابة الكمية يدوياً">'+c.qty+'</button>' +
-                '<button type="button" class="btn-sm btn-blue" style="padding:5px 9px;font-weight:900" onclick="_mavro.posChangeQty(\''+esc(c.productId)+'\',1)">+</button>' +
-                '<button type="button" class="btn-sm btn-rose" style="padding:5px 8px" onclick="_mavro.posRemoveItem(\''+esc(c.productId)+'\')">✕</button>' +
+              '<div class="row" style="gap:4px;flex-shrink:0">' +
+                '<button type="button" class="btn-sm" style="background:var(--sub);color:var(--txt);border:1px solid var(--brd);padding:5px 8px;font-weight:900" onclick="_mavro.posChangeQty(\''+esc(c.productId)+'\',-1)">−</button>' +
+                '<button type="button" class="pos-chk-qty-pill" onclick="_mavro.posOpenQtyModal(\''+esc(c.productId)+'\',event)" title="اضغط لتعديل الكمية أو السعر">'+c.qty+'</button>' +
+                '<button type="button" class="btn-sm btn-blue" style="padding:5px 8px;font-weight:900" onclick="_mavro.posChangeQty(\''+esc(c.productId)+'\',1)">+</button>' +
+                '<button type="button" class="btn-sm btn-rose" style="padding:5px 7px" onclick="_mavro.posRemoveItem(\''+esc(c.productId)+'\')">✕</button>' +
               '</div>' +
             '</div>';
           }).join('') +
         '</div>' +
-        (isPharmacyMob()
-          ? '<div style="display:grid;grid-template-columns:1fr 1.3fr;gap:6px;margin-bottom:8px">' +
-              '<input type="text" class="inp" style="margin:0;font-size:11.5px;padding:7px 9px" value="'+esc(state.posRxDoctor || "")+'" oninput="_mavro.posSetRxDoctor(this.value)" placeholder="🩺 اسم الطبيب (اختياري)"/>' +
-              '<input type="text" class="inp" style="margin:0;font-size:11.5px;padding:7px 9px" value="'+esc(state.posRxDosage || "")+'" oninput="_mavro.posSetRxDosage(this.value)" placeholder="💊 الجرعة (مثال: قرص كل 8 ساعات)"/>' +
-            '</div>'
-          : '') +
-        '<div class="pos-chk-lbl">طريقة الدفع:</div>' +
-        '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px">' +
-          [['cash','💵 كاش'],['instapay','⚡ إنستاباي'],['card','💳 فيزا'],['wallet','📱 محفظة'],['credit','📝 آجل']].map(function(pm){
-            var active = (state.posPayMethod || 'cash') === pm[0];
-            return '<button type="button" onclick="_mavro.posSetPayMethod(\''+pm[0]+'\')" style="padding:8px 2px;border-radius:10px;font-size:10.5px;font-weight:900;cursor:pointer;border:1.5px solid '+(active?'#2563eb':'var(--brd)')+';background:'+(active?'#2563eb':'var(--sub)')+';color:'+(active?'#fff':'var(--txt)')+'">'+pm[1]+'</button>';
+        '<div style="overflow-y:auto;flex-shrink:1;max-height:52dvh;padding-inline-end:2px">' +
+          '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">' +
+            '<select class="inp" style="flex:1;margin:0;font-size:12px;font-weight:800;padding:8px 9px'+(state.posCustomerId?';border-color:#10b981':'')+'" onchange="_mavro.posSetCustomer(this.value)">' +
+              '<option value="">'+(state.posPayMethod==="credit" ? '— اختر العميل (مطلوب للآجل) —' : '👤 عميل نقدي (اختياري)')+'</option>' +
+              (state.customers || []).map(function(cu){
+                return '<option value="'+esc(cu.id)+'"'+(String(state.posCustomerId)===String(cu.id)?' selected':'')+'>'+esc(cu.name)+(cu.phone?' ('+esc(cu.phone)+')':'')+'</option>';
+              }).join('') +
+            '</select>' +
+            '<button type="button" onclick="_mavro.posToggleQuickCust()" style="padding:8px 10px;border-radius:10px;font-size:11px;font-weight:900;white-space:nowrap;cursor:pointer;border:1.5px solid '+(state.posQuickCustOpen?'#e11d48':'#2563eb')+';background:'+(state.posQuickCustOpen?'rgba(225,29,72,.14)':'rgba(37,99,235,.16)')+';color:'+(state.posQuickCustOpen?'var(--rose)':'#3b82f6')+'">'+(state.posQuickCustOpen?'✕ إلغاء':'➕ عميل')+'</button>' +
+          '</div>' +
+          (state.posQuickCustOpen
+            ? '<div style="margin-bottom:8px;padding:9px;border-radius:12px;background:var(--sub);border:1.5px solid rgba(37,99,235,.45)">' +
+                '<div style="font-size:11px;font-weight:900;color:#3b82f6;margin-bottom:6px">👤 إضافة اسم عميل جديد للفاتورة:</div>' +
+                '<div style="display:grid;grid-template-columns:1.2fr 1fr;gap:6px;margin-bottom:6px">' +
+                  '<input type="text" class="inp" style="margin:0;font-size:12px;padding:7px 9px" value="'+esc(state.posQuickCustName || "")+'" oninput="_mavro.posSetQuickCustName(this.value)" placeholder="اسم العميل"/>' +
+                  '<input type="tel" dir="ltr" class="inp" style="margin:0;font-size:12px;padding:7px 9px" value="'+esc(state.posQuickCustPhone || "")+'" oninput="_mavro.posSetQuickCustPhone(this.value)" placeholder="الهاتف (اختياري)"/>' +
+                '</div>' +
+                '<button type="button" '+(state.posQuickCustBusy?'disabled ':'')+'onclick="_mavro.posSaveQuickCust()" style="width:100%;padding:8px;border-radius:9px;border:none;background:#2563eb;color:#fff;font-weight:900;font-size:12px;cursor:pointer">'+(state.posQuickCustBusy?'⏳ جاري الحفظ...':'✓ حفظ وربط العميل بالفاتورة')+'</button>' +
+              '</div>'
+            : '') +
+          '<div style="margin-bottom:8px;padding:9px 10px;border-radius:12px;background:rgba(245,158,11,.10);border:1.5px solid rgba(245,158,11,.45)">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">' +
+              '<div style="display:flex;align-items:center;gap:6px"><span style="font-size:14px">💎</span><strong style="font-size:12.5px;color:var(--amber)">المصنعية</strong><span style="font-size:10.5px;font-weight:900;padding:2px 6px;border-radius:6px;background:var(--sub);color:var(--txt);border:1px solid var(--brd)">⚖️ '+t.totalGrams+' جم</span></div>' +
+              '<button type="button" onclick="_mavro.posOpenMultiMaking()" style="padding:4px 9px;border-radius:8px;font-size:10.5px;font-weight:900;cursor:pointer;border:1px solid rgba(245,158,11,.6);background:'+(t.activeCustom>0?'#f59e0b':'rgba(245,158,11,.18)')+';color:'+(t.activeCustom>0?'#0f172a':'var(--amber)')+'">✨ '+(t.activeCustom>0?'مفصّل ('+t.activeCustom+')':'تعدد المصنعيات')+'</button>' +
+            '</div>' +
+            '<div style="display:flex;gap:6px;align-items:center">' +
+              '<input id="mPosMakingInp" type="number" min="0" step="any" dir="ltr" class="inp" style="flex:1;margin:0;text-align:center;font-size:13px;font-weight:900;padding:7px 8px;border-color:rgba(245,158,11,.55)" value="'+esc(state.posMakingFee)+'" placeholder="0" oninput="_mavro.posSetMakingFee(this.value)"/>' +
+              '<button type="button" onclick="_mavro.posCycleMakingMode()" style="padding:8px 10px;border-radius:9px;font-size:11px;font-weight:900;white-space:nowrap;cursor:pointer;border:1px solid rgba(245,158,11,.5);background:var(--sub);color:var(--txt)">'+mModeLbl+'</button>' +
+            '</div>' +
+            '<div id="mPosMakingFormula" style="display:'+((t.makingFee>0||t.activeCustom>0)?'flex':'none')+';align-items:center;justify-content:space-between;margin-top:6px;padding-top:5px;border-top:1px dashed rgba(245,158,11,.35);font-size:11px;font-weight:800;color:var(--amber)">' +
+              '<span>'+makingFormulaLbl+(t.activeCustom>0?' <button type="button" onclick="_mavro.posClearPerItemMaking()" style="background:none;border:none;color:var(--rose);text-decoration:underline;font-size:10px;font-weight:900;cursor:pointer;padding:0 4px">إلغاء التفصيل</button>':'')+'</span>' +
+              '<strong style="color:var(--green)" dir="ltr">+'+num(t.makingFee)+' '+esc(cur)+'</strong>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:8px">' +
+            '<div>' +
+              '<div class="pos-chk-lbl" style="margin-top:0">فصال / خصم</div>' +
+              '<div style="display:flex;gap:4px">' +
+                '<input id="mPosDiscInp" type="number" min="0" step="any" dir="ltr" class="inp pos-chk-inp" style="flex:1;min-width:0" placeholder="0" value="'+esc(state.posDiscount)+'" oninput="_mavro.posSetDiscount(this.value)"/>' +
+                '<button type="button" onclick="_mavro.posToggleDiscountMode()" style="padding:0 9px;border-radius:9px;border:none;background:#2563eb;color:#fff;font-weight:900;font-size:11px;cursor:pointer">'+(state.posDiscountMode==="pct"?"%":esc(cur))+'</button>' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<div class="pos-chk-lbl" style="margin-top:0">🏷️ الدمغة الحكومية</div>' +
+              '<input id="mPosStampInp" type="number" min="0" step="any" dir="ltr" class="inp pos-chk-inp" placeholder="0" value="'+esc(state.posStampFee)+'" oninput="_mavro.posSetStampFee(this.value)"/>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pos-chk-lbl" style="margin-top:0">طريقة الدفع:</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px">' +
+            [['cash','💵 كاش'],['instapay','⚡ إنستاباي'],['card','💳 فيزا'],['wallet','📱 محفظة'],['credit','📝 آجل']].map(function(pm){
+              var active = (state.posPayMethod || 'cash') === pm[0];
+              return '<button type="button" onclick="_mavro.posSetPayMethod(\''+pm[0]+'\')" style="padding:8px 2px;border-radius:10px;font-size:10.5px;font-weight:900;cursor:pointer;border:1.5px solid '+(active?'#2563eb':'var(--brd)')+';background:'+(active?'#2563eb':'var(--sub)')+';color:'+(active?'#fff':'var(--txt)')+'">'+pm[1]+'</button>';
+            }).join('') +
+          '</div>' +
+          ((state.posPayMethod === "instapay" || state.posPayMethod === "wallet")
+            ? '<div style="margin-top:7px"><input type="text" dir="ltr" class="inp" style="margin:0;font-size:12px;font-weight:800" value="'+esc(state.posTransferRef || "")+'" oninput="_mavro.posSetTransferRef(this.value)" placeholder="'+(state.posPayMethod==="instapay" ? '⚡ رقم مرجع إنستاباي (اختياري)' : '📱 رقم مرجع تحويل المحفظة (اختياري)')+'"/><div id="mPosDupRefWarn" style="display:'+(_mavro._checkDupTransferRef(state.posTransferRef)?'block':'none')+';margin-top:5px;padding:6px 9px;border-radius:9px;background:rgba(225,29,72,.18);border:1px solid rgba(225,29,72,.5);color:var(--rose);font-size:11px;font-weight:900">🚨 تحذير: رقم المرجع هذا مستخدم اليوم في '+esc(_mavro._checkDupTransferRef(state.posTransferRef) || "")+' — تأكد من عدم تكرار التحويل!</div></div>'
+            : '') +
+          ((function(){
+            var _uRole = (state.user && state.user.role) || "";
+            var _uLockWh = (_uRole !== "admin" && _uRole !== "developer" && state.user && state.user.assignedWarehouseId) ? String(state.user.assignedWarehouseId) : "";
+            if (!_uLockWh && (state.warehouses || []).length <= 1) return "";
+            var _effWh = _uLockWh || String(state.posDispatchWarehouseId || "");
+            if (_uLockWh) {
+              var _lw = (state.warehouses || []).find(function(x){ return String(x.id) === _uLockWh; });
+              return '<div style="margin-top:7px"><select class="inp" disabled style="margin:0;border-color:#10b981;font-weight:900;opacity:0.95"><option value="'+esc(_uLockWh)+'" selected>🔒 مخزن الصرف المحدد لك: '+esc(_lw ? _lw.name : _uLockWh)+'</option></select></div>';
+            }
+            return '<div style="margin-top:7px"><select class="inp" style="margin:0'+(_effWh?';border-color:#10b981;font-weight:900':'')+'" onchange="_mavro.posSetDispatchWarehouse(this.value)"><option value="">'+((state.warehouses||[]).length?'🏭 مخزن الصرف: التلقائي (الرئيسي)':'🏭 مخزن الصرف: المخزن الرئيسي (أضف مخازن من المخازن)')+'</option>' +
+              (state.warehouses || []).map(function(w){
+                return '<option value="'+esc(w.id)+'"'+(_effWh===String(w.id)?' selected':'')+'>📌 الصرف من: '+esc(w.name)+'</option>';
+              }).join('') + '</select></div>';
+          })()) +
+          '<div style="margin-top:7px"><div class="pos-chk-lbl" style="margin-top:0">المبلغ المدفوع</div><input id="mPosPaidInp" type="number" min="0" step="any" dir="ltr" class="inp pos-chk-inp" placeholder="0" value="'+esc(state.posPaid)+'" oninput="_mavro.posSetPaid(this.value)"/></div>' +
+          ((state.posPayMethod || 'cash') === 'cash'
+            ? '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:6px">' +
+                '<button type="button" onclick="_mavro.posSetPaid(\''+t.grandTotal+'\')" style="padding:6px 2px;border-radius:8px;font-size:10.5px;font-weight:900;background:rgba(16,185,129,.18);border:1px solid rgba(16,185,129,.45);color:var(--green);cursor:pointer">مضبوط</button>' +
+                _mavro._smartCashPills(t.grandTotal).map(function(amt){
+                  return '<button type="button" onclick="_mavro.posSetPaid(\''+amt+'\')" style="padding:6px 2px;border-radius:8px;font-size:11px;font-weight:900;background:var(--sub);border:1px solid var(--brd);color:var(--txt);cursor:pointer">'+amt+'</button>';
+                }).join('') +
+              '</div>'
+            : '') +
+          ((_optTaxM && _rawTaxM > 0) ? '<div style="margin-top:7px"><button type="button" onclick="_mavro.posToggleApplyTax()" style="width:100%;padding:8px 11px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:11.5px;font-weight:900;border:1.5px solid '+(state.posApplyTax?'#10b981':'var(--brd)')+';background:'+(state.posApplyTax?'rgba(16,185,129,.18)':'var(--sub)')+';color:'+(state.posApplyTax?'var(--green)':'var(--txt)')+'"><span>🧾 '+(state.posApplyTax?'تم تفعيل الضريبة ('+_rawTaxM+'%)':'إضافة ضريبة القيمة المضافة ('+_rawTaxM+'%)')+'</span><span>'+(state.posApplyTax?'✓ مفعّلة (+ '+num(t.taxAmt)+' '+esc(cur)+')':'اختياري')+'</span></button></div>' : '') +
+        '</div>' +
+        '<div id="mPosGoldBreakdown" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:8px;padding:6px 4px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);flex-shrink:0">' +
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">قيمة الذهب</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--amber);font-weight:800">المصنعية</div><div style="font-size:12px;font-weight:900;color:var(--green)">+'+num(t.makingFee)+'</div></div>' +
+          '<div style="text-align:center;padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">الدمغة</div><div style="font-size:12px;font-weight:900">+'+num(t.stampFee)+'</div></div>' +
+        '</div>' +
+        '<div id="mPosCheckoutSummary" class="pos-chk-summary" style="margin-top:6px;flex-shrink:0">' +
+          '<div><div class="pos-chk-summary-lbl">الإجمالي النهائي</div>'+(changeVal>0?'<div class="pos-chk-summary-chg">الباقي للعميل: '+num(changeVal)+' '+esc(cur)+'</div>':'')+'</div>' +
+          '<div class="pos-chk-summary-val">'+num(t.grandTotal)+' '+esc(cur)+'</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:6px;margin-top:9px;flex-shrink:0">' +
+          '<button type="button" '+(state.posBusy?'disabled ':'')+'onclick="_mavro.posCheckout()" style="flex:1;padding:12px 8px;border-radius:14px;background:linear-gradient(135deg,#059669,#0d9488);border:none;color:#fff;font-weight:900;font-size:14px;cursor:pointer;box-shadow:0 5px 16px rgba(5,150,105,.35)">'+(state.posBusy?'⏳ جاري الإصدار...':'✅ تأكيد وإصدار')+'</button>' +
+          '<button type="button" onclick="_mavro.posHoldCart()" style="padding:12px 10px;border-radius:14px;background:var(--sub);border:1.5px solid var(--brd);color:var(--txt);font-weight:900;font-size:12px;cursor:pointer;white-space:nowrap">⏸️ تعليق</button>' +
+          ((state.posHeldCarts && state.posHeldCarts.length > 0) ? '<button type="button" onclick="_mavro.posToggleHeldModal()" style="padding:12px 10px;border-radius:14px;background:rgba(245,158,11,.18);border:1.5px solid rgba(245,158,11,.5);color:var(--amber);font-weight:900;font-size:12px;cursor:pointer;white-space:nowrap">📥 ('+state.posHeldCarts.length+')</button>' : '') +
+        '</div>' +
+      '</div></div>';
+    })() : '') + (state.posMultiMakingModal ? (function(){
+      var cur = (state.settings && state.settings.currency) || "ج.م";
+      var cartArr = Array.isArray(state.posCart) ? state.posCart : [];
+      var t = _mavro._goldCalcTotals(cartArr);
+      var customMap = state.posPerItemMaking || {};
+      return '<div class="modal-bg" style="z-index:11650" onclick="_mavro.posCloseMultiMaking()"><div class="modal" onclick="event.stopPropagation()" style="max-height:90dvh;display:flex;flex-direction:column;overflow:hidden">' +
+        '<div class="row" style="flex-shrink:0;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--brd)">' +
+          '<div><strong style="font-size:15px;color:var(--amber)">✨ شاشة تعدد المصنعيات الذكية</strong><div class="pos-chk-sub">خصّص مصنعية لكل قطعة أو طبّق سريعاً حسب العيار</div></div>' +
+          '<button type="button" class="btn-sm btn-rose" onclick="_mavro.posCloseMultiMaking()">✕</button>' +
+        '</div>' +
+        '<div style="flex-shrink:0;padding:8px;border-radius:11px;background:var(--sub);border:1px solid var(--brd);margin-bottom:8px">' +
+          '<div style="font-size:11px;font-weight:900;color:var(--amber);margin-bottom:6px">⚡ تطبيق سريع حسب العيار (جنيه/جرام):</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px">' +
+            [[24,'عيار 24',state.posKaratPreset24],[21,'عيار 21',state.posKaratPreset21],[18,'عيار 18',state.posKaratPreset18]].map(function(pr){
+              return '<div style="padding:6px;border-radius:9px;background:var(--card);border:1px solid var(--brd)">' +
+                '<div style="font-size:10.5px;font-weight:900;color:var(--amber);margin-bottom:4px;text-align:center">'+pr[1]+'</div>' +
+                '<input type="number" min="0" step="any" dir="ltr" class="inp" style="margin:0 0 4px 0;padding:5px;text-align:center;font-size:12px;font-weight:900" value="'+esc(pr[2])+'" placeholder="ج.م/جم" oninput="_mavro.posSetKaratPreset('+pr[0]+',this.value)"/>' +
+                '<button type="button" onclick="_mavro.posApplyKaratPreset('+pr[0]+')" style="width:100%;padding:5px;border-radius:7px;border:none;background:#f59e0b;color:#0f172a;font-weight:900;font-size:11px;cursor:pointer">تطبيق</button>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<div style="flex:1 1 auto;overflow-y:auto;padding-inline-end:2px">' +
+          cartArr.map(function(item, idx){
+            var key = _mavro._goldCartItemKey(item, idx);
+            var grams = _mavro._goldExtractGrams(item);
+            var karat = _mavro._goldExtractKarat(item);
+            var entry = customMap[key] || { fee: state.posMakingFee || "", mode: state.posMakingFeeMode || "per_unit" };
+            var rowFee = _mavro._goldComputeItemMaking(item, idx);
+            return '<div style="padding:9px;border-radius:11px;background:var(--sub);border:1px solid var(--brd);margin-bottom:7px">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">' +
+                '<div style="min-width:0;flex:1"><span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;background:rgba(245,158,11,.18);color:var(--amber);margin-inline-end:4px">عيار '+karat+'</span><strong style="font-size:12.5px">'+esc(item.name)+'</strong><div class="pos-chk-sub">الوزن: '+grams+' جم • الذهب: '+num(item.price*item.qty)+' '+esc(cur)+'</div></div>' +
+                '<strong style="font-size:12px;color:var(--green);white-space:nowrap" dir="ltr">+'+num(rowFee)+' '+esc(cur)+'</strong>' +
+              '</div>' +
+              '<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">' +
+                '<div style="display:flex;gap:3px;flex:1">' +
+                  [['per_unit','للجرام'],['per_piece','للقطعة'],['flat','إجمالي']].map(function(md){
+                    var act = entry.mode === md[0];
+                    return '<button type="button" onclick="_mavro.posSetItemMakingMode(\''+escJs(key)+'\',\''+md[0]+'\')" style="flex:1;padding:6px 4px;border-radius:8px;font-size:10.5px;font-weight:900;cursor:pointer;border:1px solid '+(act?'#f59e0b':'var(--brd)')+';background:'+(act?'#f59e0b':'var(--card)')+';color:'+(act?'#0f172a':'var(--txt)')+'">'+md[1]+'</button>';
+                  }).join('') +
+                '</div>' +
+                '<input type="number" min="0" step="any" dir="ltr" class="inp" style="width:82px;margin:0;padding:6px;text-align:center;font-size:12.5px;font-weight:900;border-color:rgba(245,158,11,.55)" value="'+esc(entry.fee)+'" placeholder="0" oninput="_mavro.posSetItemMakingFee(\''+escJs(key)+'\',this.value,\''+entry.mode+'\')"/>' +
+              '</div>' +
+            '</div>';
           }).join('') +
         '</div>' +
-        ((state.posPayMethod === "instapay" || state.posPayMethod === "wallet")
-          ? '<div style="margin-top:8px"><input type="text" dir="ltr" class="inp" style="margin:0;font-size:12px;font-weight:800" value="'+esc(state.posTransferRef || "")+'" oninput="_mavro.posSetTransferRef(this.value)" placeholder="'+(state.posPayMethod==="instapay" ? '⚡ رقم مرجع إنستاباي (اختياري)' : '📱 رقم مرجع تحويل المحفظة (اختياري)')+'"/><div id="mPosDupRefWarn" style="display:'+(_mavro._checkDupTransferRef(state.posTransferRef)?'block':'none')+';margin-top:5px;padding:6px 9px;border-radius:9px;background:rgba(225,29,72,.18);border:1px solid rgba(225,29,72,.5);color:var(--rose);font-size:11px;font-weight:900">🚨 تحذير: رقم المرجع هذا مستخدم اليوم في '+esc(_mavro._checkDupTransferRef(state.posTransferRef) || "")+' — تأكد من عدم تكرار التحويل!</div></div>'
-          : '') +
-        ((function(){
-          var _uRole = (state.user && state.user.role) || "";
-          var _uLockWh = (_uRole !== "admin" && _uRole !== "developer" && state.user && state.user.assignedWarehouseId) ? String(state.user.assignedWarehouseId) : "";
-          if (!_uLockWh && (state.warehouses || []).length <= 1) return "";
-          var _effWh = _uLockWh || String(state.posDispatchWarehouseId || "");
-          if (_uLockWh) {
-            var _lw = (state.warehouses || []).find(function(x){ return String(x.id) === _uLockWh; });
-            return '<div style="margin-top:9px"><select class="inp" disabled style="margin:0;border-color:#10b981;font-weight:900;opacity:0.95"><option value="'+esc(_uLockWh)+'" selected>🔒 مخزن الصرف المحدد لك: '+esc(_lw ? _lw.name : _uLockWh)+'</option></select></div>';
-          }
-          return '<div style="margin-top:9px"><select class="inp" style="margin:0'+(_effWh?';border-color:#10b981;font-weight:900':'')+'" onchange="_mavro.posSetDispatchWarehouse(this.value)"><option value="">'+((state.warehouses||[]).length?'🏭 مخزن الصرف: التلقائي (الرئيسي)':'🏭 مخزن الصرف: المخزن الرئيسي (أضف مخازن من المخازن)')+'</option>' +
-            (state.warehouses || []).map(function(w){
-              return '<option value="'+esc(w.id)+'"'+(_effWh===String(w.id)?' selected':'')+'>📌 الصرف من: '+esc(w.name)+'</option>';
-            }).join('') + '</select></div>';
-        })()) +
-        (state.posPayMethod === "credit"
-          ? '<div style="margin-top:9px"><select class="inp" style="margin:0" onchange="_mavro.posSetCustomer(this.value)"><option value="">— اختر العميل (مطلوب للآجل) —</option>' +
-            (state.customers || []).map(function(cu){
-              return '<option value="'+esc(cu.id)+'"'+(String(state.posCustomerId)===String(cu.id)?' selected':'')+'>'+esc(cu.name)+(cu.phone?' ('+esc(cu.phone)+')':'')+'</option>';
-            }).join('') + '</select></div>'
-          : '') +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px">' +
-          '<div><div class="pos-chk-lbl">المبلغ المدفوع</div><input id="mPosPaidInp" type="number" min="0" step="any" class="inp pos-chk-inp" placeholder="0" value="'+esc(state.posPaid)+'" oninput="_mavro.posSetPaid(this.value)"/></div>' +
-          '<div><div class="pos-chk-lbl">خصم</div><input id="mPosDiscInp" type="number" min="0" step="any" class="inp pos-chk-inp" placeholder="0" value="'+esc(state.posDiscount)+'" oninput="_mavro.posSetDiscount(this.value)"/></div>' +
-        '</div>' +
-        ((state.posPayMethod || 'cash') === 'cash'
-          ? '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:6px">' +
-              '<button type="button" onclick="_mavro.posSetPaid(\''+grandTotal+'\')" style="padding:6px 2px;border-radius:8px;font-size:10.5px;font-weight:900;background:rgba(16,185,129,.18);border:1px solid rgba(16,185,129,.45);color:var(--green);cursor:pointer">مضبوط</button>' +
-              _mavro._smartCashPills(grandTotal).map(function(amt){
-                return '<button type="button" onclick="_mavro.posSetPaid(\''+amt+'\')" style="padding:6px 2px;border-radius:8px;font-size:11px;font-weight:900;background:var(--sub);border:1px solid var(--brd);color:var(--txt);cursor:pointer">'+amt+'</button>';
-              }).join('') +
-            '</div>'
-          : '') +
-        ((_optTaxM && _rawTaxM > 0) ? '<div style="margin-top:8px"><button type="button" onclick="_mavro.posToggleApplyTax()" style="width:100%;padding:9px 12px;border-radius:11px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:12px;font-weight:900;border:1.5px solid '+(state.posApplyTax?'#10b981':'var(--brd)')+';background:'+(state.posApplyTax?'rgba(16,185,129,.18)':'var(--sub)')+';color:'+(state.posApplyTax?'var(--green)':'var(--txt)')+'"><span>🧾 '+(state.posApplyTax?'تم تفعيل الضريبة ('+_rawTaxM+'%)':'إضافة ضريبة القيمة المضافة ('+_rawTaxM+'%)')+'</span><span>'+(state.posApplyTax?'✓ مفعّلة (+ '+num(_taxAmtM)+' '+esc(cur)+')':'اختياري')+'</span></button></div>' : '') +
-        '<div id="mPosCheckoutSummary" class="pos-chk-summary">' +
-          '<div><div class="pos-chk-summary-lbl">الإجمالي النهائي</div>'+(changeVal>0?'<div class="pos-chk-summary-chg">الباقي للعميل: '+num(changeVal)+' '+esc(cur)+'</div>':'')+'</div>' +
-          '<div class="pos-chk-summary-val">'+num(grandTotal)+' '+esc(cur)+'</div>' +
-        '</div>' +
-        '<div style="display:flex;gap:6px;margin-top:11px">' +
-          '<button type="button" '+(state.posBusy?'disabled ':'')+'onclick="_mavro.posCheckout()" style="flex:1;padding:13px 8px;border-radius:14px;background:linear-gradient(135deg,#059669,#0d9488);border:none;color:#fff;font-weight:900;font-size:14px;cursor:pointer;box-shadow:0 5px 16px rgba(5,150,105,.35)">'+(state.posBusy?'⏳ جاري الإصدار...':'✅ تأكيد وإصدار')+'</button>' +
-          '<button type="button" onclick="_mavro.posHoldCart()" style="padding:13px 10px;border-radius:14px;background:var(--sub);border:1.5px solid var(--brd);color:var(--txt);font-weight:900;font-size:12px;cursor:pointer;white-space:nowrap">⏸️ تعليق</button>' +
-          ((state.posHeldCarts && state.posHeldCarts.length > 0) ? '<button type="button" onclick="_mavro.posToggleHeldModal()" style="padding:13px 10px;border-radius:14px;background:rgba(245,158,11,.18);border:1.5px solid rgba(245,158,11,.5);color:var(--amber);font-weight:900;font-size:12px;cursor:pointer;white-space:nowrap">📥 ('+state.posHeldCarts.length+')</button>' : '') +
+        '<div style="flex-shrink:0;margin-top:8px;padding-top:8px;border-top:1px solid var(--brd);display:flex;align-items:center;justify-content:space-between;gap:6px">' +
+          '<div><div style="font-size:10.5px;color:var(--mut);font-weight:800">إجمالي المصنعية ('+t.totalGrams+' جم)</div><strong id="mMultiMakingTotal" style="font-size:14px;color:var(--green)" dir="ltr">+'+num(t.makingFee)+' '+esc(cur)+'</strong></div>' +
+          '<div style="display:flex;gap:5px">' +
+            '<button type="button" onclick="_mavro.posClearPerItemMaking();_mavro.posCloseMultiMaking()" style="padding:9px 10px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);color:var(--txt);font-weight:900;font-size:11.5px;cursor:pointer">🔄 موحد</button>' +
+            '<button type="button" onclick="_mavro.posCloseMultiMaking()" style="padding:9px 14px;border-radius:10px;border:none;background:#f59e0b;color:#0f172a;font-weight:900;font-size:12px;cursor:pointer">✓ اعتماد</button>' +
+          '</div>' +
         '</div>' +
       '</div></div>';
     })() : '') + (state.posHeldModal ? (function(){
@@ -20708,7 +20699,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
   if (state.variantPickerModal) { state.variantPickerModal = null; render(); return; }
     if (state.posQtyModal) { state.posQtyModal = null; render(); return; }
     if (state.posReceipt) { state.posReceipt = null; render(); return; }
-    if (state.posCheckoutModal) { state.posCheckoutModal = false; render(); return; }
+    if (state.posMultiMakingModal) { state.posMultiMakingModal = false; render(); return; }
+      if (state.posCheckoutModal) { state.posCheckoutModal = false; render(); return; }
     if (state.delPartialReturnModal) { state.delPartialReturnModal = null; render(); return; }
     if (state.partialReturnModal) { state.partialReturnModal = null; render(); return; }
     if (state.logoutConfirmModal) { state.logoutConfirmModal = false; render(); return; }
@@ -21020,7 +21012,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       }
     });
   } catch(e){}
-  function _hasOpenModal(){ return !!(state.phSubModal || state.phShortageModal || state.variantPickerModal || state.notFoundBarcodeModal || state.receiptModal || state.advanceModal || state.empHistoryModal || state.editModal || state.relinkModal || state.auditDetailModal || state.partialReturnModal || state.deliveryReceiptModal || state.delPartialReturnModal || state.shiftModal || state.logoutConfirmModal || state.posCheckoutModal || state.posQtyModal || state.posReceipt || state.suppliersModal || state.poModal || state.barcodeScanTarget || state.printerUpgradeModal); }
+  function _hasOpenModal(){ return !!(state.posMultiMakingModal || state.phSubModal || state.phShortageModal || state.variantPickerModal || state.notFoundBarcodeModal || state.receiptModal || state.advanceModal || state.empHistoryModal || state.editModal || state.relinkModal || state.auditDetailModal || state.partialReturnModal || state.deliveryReceiptModal || state.delPartialReturnModal || state.shiftModal || state.logoutConfirmModal || state.posCheckoutModal || state.posQtyModal || state.posReceipt || state.suppliersModal || state.poModal || state.barcodeScanTarget || state.printerUpgradeModal); }
   try {
     var _markScroll = function(){ window._mavroLastScrollTs = Date.now(); };
     window.addEventListener("scroll", _markScroll, { passive: true });
@@ -21549,5 +21541,3 @@ if(!window.__mavroNoWheelNumberGuard){window.__mavroNoWheelNumberGuard=true;docu
 </script>
 </body>
 </html>
-
-<!-- MAVRO-OTA-SIG:_8Jrbr47AtVUvEoWsm4G1bE0Nq8tNDtgGPts8xNMJU1gz3GYhWU4UcH-XcVEPMbnlFRyMBYd_QoFXbPGc46FDw -->
