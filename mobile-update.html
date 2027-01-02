@@ -1542,6 +1542,7 @@ window.onerror = function(msg, src, line) {
     posKaratPreset24: "",
     posKaratPreset21: "",
     posKaratPreset18: "",
+    posKaratPreset999: "",
     posStampFee: (function(){ try { return localStorage.getItem("mavro_gold_mob_stamp_fee") || ""; } catch(e){ return ""; } })(),
     posQuickCustOpen: false,
     posQuickCustName: "",
@@ -1551,7 +1552,7 @@ window.onerror = function(msg, src, line) {
 
 
   // MAVRO Manager v48.8.121 (Production Release — Encrypted Secure Vault: Android Hardware Keystore AES-256-GCM)
-const MAVRO_APP_VERSION = "2.0.42";
+const MAVRO_APP_VERSION = "2.0.44";
 
 function isPharmacyMob() {
   return String(state.activity || (state.settings && state.settings.activity) || "").trim().toLowerCase() === "pharmacy";
@@ -2243,7 +2244,7 @@ function buildPrintableReceiptHtml(inv){
       var discP = Number(inv.discount || 0);
       return '<div class="tot" style="border-top:2px solid #000;padding-top:5px;margin-top:4px">' +
         '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border:1.5px solid #000;border-radius:6px;padding:4px 2px;text-align:center;background:#fff;color:#000;margin-bottom:5px">' +
-          '<div style="border-left:1px solid #cbd5e1;padding:0 2px"><div style="font-size:8.5px;font-weight:700">قيمة الذهب</div><div style="font-size:10.5px;font-weight:900">' + num(sub) + '</div></div>' +
+          '<div style="border-left:1px solid #cbd5e1;padding:0 2px"><div style="font-size:8.5px;font-weight:700">' + _mavro._goldMetalLabel(inv.items || []) + '</div><div style="font-size:10.5px;font-weight:900">' + num(sub) + '</div></div>' +
           '<div style="border-left:1px solid #cbd5e1;padding:0 2px"><div style="font-size:8.5px;font-weight:700">المصنعية</div><div style="font-size:10.5px;font-weight:900">' + num(mkValP) + '</div></div>' +
           '<div style="padding:0 2px"><div style="font-size:8.5px;font-weight:700">الدمغة</div><div style="font-size:10.5px;font-weight:900">' + num(stValP) + '</div></div>' +
         '</div>' +
@@ -3709,6 +3710,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
     return !Array.isArray(state.enabledModules) || state.enabledModules.indexOf(id) !== -1;
   }
   function isWalletsActive(){
+    var act = String((state.settings && state.settings.activity) || "gold").toLowerCase();
+    if (act === "gold" || /ذهب|صاغة|مجوهرات/.test(act)) return false;
     if (state.walletsVisible === false) return false;
     if (!isModEnabled("wallets")) return false;
     if (Array.isArray(state.hiddenTabs) && state.hiddenTabs.indexOf("wallets") !== -1) return false;
@@ -10689,7 +10692,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       ctx.stroke();
       ctx.textAlign = "center"; ctx.fillStyle = "#000000";
       ctx.font = "bold 16px Arial";
-      ctx.fillText("قيمة الذهب", 32 + colW * 2.5, y + 4);
+      ctx.fillText(_mavro._goldMetalLabel(inv.items || []), 32 + colW * 2.5, y + 4);
       ctx.fillText("المصنعية", 32 + colW * 1.5, y + 4);
       ctx.fillText("الدمغة", 32 + colW * 0.5, y + 4);
       ctx.font = "bold 20px Arial";
@@ -14008,12 +14011,28 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
     },
     _goldExtractKarat: function(item){
       var k = Number((item && item.karat) || 0);
-      if (k === 24 || k === 21 || k === 18 || k === 14) return k;
-      var nm = String((item && item.name) || "");
+      if (k === 999 || k === 24 || k === 21 || k === 18 || k === 14) return k;
+      var nm = String((item && (item.name || item.productName)) || "");
+      if (/فضة|فضه|silver|عيار\s*999|\b999\b|\b925\b/i.test(nm) && !/ذهب|gold|999\.9/i.test(nm)) return 999;
       if (/عيار\s*24|24k|\b24\b|سبيك|أونص|اونص/i.test(nm)) return 24;
       if (/عيار\s*18|18k|\b18\b/i.test(nm)) return 18;
       if (/عيار\s*14|14k|\b14\b/i.test(nm)) return 14;
       return 21;
+    },
+    _goldKaratLabel: function(k){
+      return Number(k) === 999 ? "فضة 999" : ("عيار " + (Number(k) || 21));
+    },
+    _goldMetalLabel: function(items){
+      var arr = Array.isArray(items) ? items : [];
+      if (!arr.length) return "قيمة الذهب";
+      var hasSilver = false, hasGold = false;
+      for (var i = 0; i < arr.length; i++) {
+        if (_mavro._goldExtractKarat(arr[i]) === 999) hasSilver = true;
+        else hasGold = true;
+      }
+      if (hasSilver && !hasGold) return "قيمة الفضة";
+      if (hasSilver && hasGold) return "قيمة الذهب والفضة";
+      return "قيمة الذهب";
     },
     _goldCartItemKey: function(item, idx){
       return String((item && item.productId) || idx) + "_" + String((item && item.unitName) || "") + "_" + String((item && item.variantId) || "");
@@ -14094,8 +14113,9 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       }
       var brk = document.getElementById("mPosGoldBreakdown");
       if (brk) {
+        var _mlDyn = _mavro._goldMetalLabel(cartArr);
         brk.innerHTML =
-          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">قيمة الذهب</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">'+_mlDyn+'</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
           '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--amber);font-weight:800">المصنعية</div><div style="font-size:12px;font-weight:900;color:var(--green)">+'+num(t.makingFee)+'</div></div>' +
           '<div style="text-align:center;padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">الدمغة</div><div style="font-size:12px;font-weight:900">+'+num(t.stampFee)+'</div></div>';
       }
@@ -14156,10 +14176,12 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       if (k === 24) state.posKaratPreset24 = String(v || "");
       else if (k === 21) state.posKaratPreset21 = String(v || "");
       else if (k === 18) state.posKaratPreset18 = String(v || "");
+      else if (k === 999) state.posKaratPreset999 = String(v || "");
     },
     posApplyKaratPreset: function(k){
-      var val = k === 24 ? state.posKaratPreset24 : (k === 21 ? state.posKaratPreset21 : state.posKaratPreset18);
-      if (val === "" || val == null) return toast("⚠️ اكتب قيمة المصنعية لعيار " + k + " أولاً");
+      var val = k === 24 ? state.posKaratPreset24 : (k === 21 ? state.posKaratPreset21 : (k === 999 ? state.posKaratPreset999 : state.posKaratPreset18));
+      var kLbl = _mavro._goldKaratLabel(k);
+      if (val === "" || val == null) return toast("⚠️ اكتب قيمة المصنعية لـ " + kLbl + " أولاً");
       var next = Object.assign({}, state.posPerItemMaking || {});
       var cartArr = Array.isArray(state.posCart) ? state.posCart : [];
       var hit = 0;
@@ -14170,8 +14192,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         }
       }
       state.posPerItemMaking = next;
-      if (hit > 0) toast("✅ تم تطبيق مصنعية " + val + " ج.م/جرام على " + hit + " صنف عيار " + k);
-      else toast("ℹ️ لا يوجد أصناف عيار " + k + " في السلة حالياً");
+      if (hit > 0) toast("✅ تم تطبيق مصنعية " + val + " ج.م/جرام على " + hit + " صنف (" + kLbl + ")");
+      else toast("ℹ️ لا يوجد أصناف (" + kLbl + ") في السلة حالياً");
       render();
     },
     posSetItemMakingMode: function(key, mode){
@@ -17325,7 +17347,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
           // Scrap Gold Input Form
           bodyHtml += '<div style="font-weight:800;font-size:12px;margin-bottom:6px">2️⃣ إضافة ذهب كسر / مستعمل من العميل</div>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px">' +
-              '<select id="mobGoldScrapKarat" class="inp"><option value="21">عيار 21</option><option value="24">عيار 24</option><option value="18">عيار 18</option><option value="14">عيار 14</option></select>' +
+              '<select id="mobGoldScrapKarat" class="inp"><option value="21">عيار 21</option><option value="24">عيار 24</option><option value="18">عيار 18</option><option value="14">عيار 14</option><option value="999">فضة 999</option></select>' +
               '<input id="mobGoldScrapWeight" type="text" inputmode="decimal" class="inp" placeholder="الوزن القائم (مثال 5.250)"/>' +
               '<input id="mobGoldScrapStone" type="text" inputmode="decimal" class="inp" placeholder="وزن الفصوص (اختياري)"/>' +
               '<input id="mobGoldScrapRate" type="text" inputmode="decimal" class="inp" placeholder="سعر الجرام (تلقائي)"/>' +
@@ -20082,7 +20104,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             var discM = Number(rm.discount || 0);
             return '<div style="border-top:2px solid #000000;padding-top:7px;margin-top:3px;font-size:12px;color:#000000;line-height:1.45">' +
               '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#ffffff;border:1.5px solid #000000;border-radius:9px;padding:5px 2px;text-align:center;color:#000000">' +
-                '<div style="border-left:1px solid #cbd5e1;padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">قيمة الذهب</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(subVal)+'</div></div>' +
+                '<div style="border-left:1px solid #cbd5e1;padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">'+_mavro._goldMetalLabel(rm.items || [])+'</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(subVal)+'</div></div>' +
                 '<div style="border-left:1px solid #cbd5e1;padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">المصنعية</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(mkValM)+'</div></div>' +
                 '<div style="padding:0 4px"><div style="font-size:10px;font-weight:800;color:#000000">الدمغة</div><div style="font-size:12px;font-weight:900;color:#000000;margin-top:1px">'+num(stValM)+'</div></div>' +
               '</div>' +
@@ -20509,7 +20531,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
               '<div style="flex:1;min-width:0">' +
                 '<div style="font-weight:900;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(c.name)+(c.unitName ? ' <span style="font-size:10px;color:#059669;font-weight:900">('+esc(c.unitName)+')</span>' : '')+'</div>' +
                 '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">' +
-                  '<span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;background:rgba(245,158,11,.16);color:var(--amber);border:1px solid rgba(245,158,11,.35)">عيار '+_itemKarat+' • '+_itemGrams+' جم</span>' +
+                  '<span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;' + (_itemKarat === 999 ? 'background:rgba(148,163,184,.2);color:#94a3b8;border:1px solid rgba(148,163,184,.45)' : 'background:rgba(245,158,11,.16);color:var(--amber);border:1px solid rgba(245,158,11,.35)') + '">'+_mavro._goldKaratLabel(_itemKarat)+' • '+_itemGrams+' جم</span>' +
                   '<span class="pos-chk-sub" style="margin:0">'+num(c.price)+' × '+c.qty+' = <strong class="pos-chk-line-tot">'+num(c.price*c.qty)+' '+esc(cur)+'</strong></span>' +
                 '</div>' +
                 _unitPills +
@@ -20605,8 +20627,9 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             : '') +
           ((_optTaxM && _rawTaxM > 0) ? '<div style="margin-top:7px"><button type="button" onclick="_mavro.posToggleApplyTax()" style="width:100%;padding:8px 11px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:11.5px;font-weight:900;border:1.5px solid '+(state.posApplyTax?'#10b981':'var(--brd)')+';background:'+(state.posApplyTax?'rgba(16,185,129,.18)':'var(--sub)')+';color:'+(state.posApplyTax?'var(--green)':'var(--txt)')+'"><span>🧾 '+(state.posApplyTax?'تم تفعيل الضريبة ('+_rawTaxM+'%)':'إضافة ضريبة القيمة المضافة ('+_rawTaxM+'%)')+'</span><span>'+(state.posApplyTax?'✓ مفعّلة (+ '+num(t.taxAmt)+' '+esc(cur)+')':'اختياري')+'</span></button></div>' : '') +
         '</div>' +
-        '<div id="mPosGoldBreakdown" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:8px;padding:6px 4px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);flex-shrink:0">' +
-          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">قيمة الذهب</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
+        '<div style="font-size:10px;color:var(--mut);font-weight:700;margin-top:5px;text-align:center">💡 سعر القطعة يشمل مصنعيتها المسجلة — اكتب المصنعية أعلاه فقط عند إضافة مصنعية إضافية</div>' +
+        '<div id="mPosGoldBreakdown" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:5px;padding:6px 4px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);flex-shrink:0">' +
+          '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">'+_mavro._goldMetalLabel(cartArr)+'</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
           '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--amber);font-weight:800">المصنعية</div><div style="font-size:12px;font-weight:900;color:var(--green)">+'+num(t.makingFee)+'</div></div>' +
           '<div style="text-align:center;padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">الدمغة</div><div style="font-size:12px;font-weight:900">+'+num(t.stampFee)+'</div></div>' +
         '</div>' +
@@ -20632,8 +20655,8 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         '</div>' +
         '<div style="flex-shrink:0;padding:8px;border-radius:11px;background:var(--sub);border:1px solid var(--brd);margin-bottom:8px">' +
           '<div style="font-size:11px;font-weight:900;color:var(--amber);margin-bottom:6px">⚡ تطبيق سريع حسب العيار (جنيه/جرام):</div>' +
-          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px">' +
-            [[24,'عيار 24',state.posKaratPreset24],[21,'عيار 21',state.posKaratPreset21],[18,'عيار 18',state.posKaratPreset18]].map(function(pr){
+          '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">' +
+            [[24,'عيار 24',state.posKaratPreset24],[21,'عيار 21',state.posKaratPreset21],[18,'عيار 18',state.posKaratPreset18],[999,'فضة 999',state.posKaratPreset999]].map(function(pr){
               return '<div style="padding:6px;border-radius:9px;background:var(--card);border:1px solid var(--brd)">' +
                 '<div style="font-size:10.5px;font-weight:900;color:var(--amber);margin-bottom:4px;text-align:center">'+pr[1]+'</div>' +
                 '<input type="number" min="0" step="any" dir="ltr" class="inp" style="margin:0 0 4px 0;padding:5px;text-align:center;font-size:12px;font-weight:900" value="'+esc(pr[2])+'" placeholder="ج.م/جم" oninput="_mavro.posSetKaratPreset('+pr[0]+',this.value)"/>' +
@@ -20651,7 +20674,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             var rowFee = _mavro._goldComputeItemMaking(item, idx);
             return '<div style="padding:9px;border-radius:11px;background:var(--sub);border:1px solid var(--brd);margin-bottom:7px">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">' +
-                '<div style="min-width:0;flex:1"><span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;background:rgba(245,158,11,.18);color:var(--amber);margin-inline-end:4px">عيار '+karat+'</span><strong style="font-size:12.5px">'+esc(item.name)+'</strong><div class="pos-chk-sub">الوزن: '+grams+' جم • الذهب: '+num(item.price*item.qty)+' '+esc(cur)+'</div></div>' +
+                '<div style="min-width:0;flex:1"><span style="font-size:10px;font-weight:900;padding:1px 6px;border-radius:6px;'+(karat===999?'background:rgba(148,163,184,.2);color:#94a3b8':'background:rgba(245,158,11,.18);color:var(--amber)')+';margin-inline-end:4px">'+_mavro._goldKaratLabel(karat)+'</span><strong style="font-size:12.5px">'+esc(item.name)+'</strong><div class="pos-chk-sub">الوزن: '+grams+' جم • '+(karat===999?'الفضة':'الذهب')+': '+num(item.price*item.qty)+' '+esc(cur)+'</div></div>' +
                 '<strong style="font-size:12px;color:var(--green);white-space:nowrap" dir="ltr">+'+num(rowFee)+' '+esc(cur)+'</strong>' +
               '</div>' +
               '<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">' +
@@ -21907,5 +21930,3 @@ if(!window.__mavroNoWheelNumberGuard){window.__mavroNoWheelNumberGuard=true;docu
 </script>
 </body>
 </html>
-
-<!-- MAVRO-OTA-SIG:v0uvV38C37w2slB5iuQgaJh6Hj0HGAkqjiN5WqiRJ_EsqRtsjmBkqNSYpZvqKqeIBMjNQ4Xcc-jw_AR3ULkwAg -->
