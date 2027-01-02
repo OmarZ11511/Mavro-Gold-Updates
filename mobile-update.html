@@ -1552,7 +1552,7 @@ window.onerror = function(msg, src, line) {
 
 
   // MAVRO Manager v48.8.121 (Production Release — Encrypted Secure Vault: Android Hardware Keystore AES-256-GCM)
-const MAVRO_APP_VERSION = "2.0.45";
+const MAVRO_APP_VERSION = "2.0.46";
 
 function isPharmacyMob() {
   return String(state.activity || (state.settings && state.settings.activity) || "").trim().toLowerCase() === "pharmacy";
@@ -17425,7 +17425,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             var ihay = (String(itm.name || "") + " " + String(itm.barcode || "")).replace(/"/g, "");
             bodyHtml += '<div data-gold-inv="' + esc(ihay) + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--brd);font-size:12px">' +
               '<div style="min-width:0;flex:1"><div style="font-weight:800">' + esc(itm.name) + '</div>' +
-              '<div class="muted" style="font-size:10.5px">عيار ' + Number(im.karat || 21) + ' • وزن ' + _f3(im.grossWeight || 0) + ' جم • مصنعية ' + Math.round(Number(im.makingFee || 0)).toLocaleString("en-US") + '</div></div>' +
+              '<div class="muted" style="font-size:10.5px">عيار ' + Number(im.karat || 21) + ' • وزن ' + _f3(im.grossWeight || 0) + ' جم</div></div>' +
               '<div style="text-align:left;white-space:nowrap"><div style="font-weight:900;color:var(--green)" dir="ltr">' + Math.round(Number(itm.price || 0)).toLocaleString("en-US") + ' ' + esc(_cur()) + '</div><div class="muted" style="font-size:10px">رصيد: ' + Number(itm.stock || 0) + '</div></div>' +
             '</div>';
           }
@@ -21929,5 +21929,3 @@ if(!window.__mavroNoWheelNumberGuard){window.__mavroNoWheelNumberGuard=true;docu
 </script>
 </body>
 </html>
-
-<!-- MAVRO-OTA-SIG:fh0p2B9eKr3gYHrvYqdG-WdvRUYW75DePyEOvQOFrzRAso3zwwDQs6GapLGU-qBm3PAgum1NrxF-Zy4C692wDg -->
