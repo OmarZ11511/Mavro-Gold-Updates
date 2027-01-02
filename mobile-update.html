@@ -1552,7 +1552,7 @@ window.onerror = function(msg, src, line) {
 
 
   // MAVRO Manager v48.8.121 (Production Release — Encrypted Secure Vault: Android Hardware Keystore AES-256-GCM)
-const MAVRO_APP_VERSION = "2.0.44";
+const MAVRO_APP_VERSION = "2.0.45";
 
 function isPharmacyMob() {
   return String(state.activity || (state.settings && state.settings.activity) || "").trim().toLowerCase() === "pharmacy";
@@ -2146,7 +2146,7 @@ function buildPrintableReceiptHtml(inv){
   var stLogo = (state.settings && state.settings.logoData) || "";
   var its = Array.isArray(inv.items) ? inv.items : [];
   var pm = String(inv.paymentMethod || "cash");
-  var payLbl = inv._docType === "wallet" ? (pm || "محفظة / فوري") : pm === "instapay" ? "إنستاباي" : (pm === "vodafone" || pm === "vodafone_cash") ? "فودافون كاش" : pm === "card" ? "فيزا / كارت" : pm === "credit" ? "آجل" : (pm === "mixed" || pm === "split") ? "دفع مختلط" : "نقدي (كاش)";
+  var payLbl = inv._docType === "wallet" ? (pm || "محفظة إلكترونية") : pm === "instapay" ? "إنستاباي" : (pm === "vodafone" || pm === "vodafone_cash") ? "فودافون كاش" : pm === "card" ? "فيزا / كارت" : pm === "credit" ? "آجل" : (pm === "mixed" || pm === "split") ? "دفع مختلط" : "نقدي (كاش)";
   var sub = (inv.subtotal != null && Number(inv.subtotal) > 0) ? Number(inv.subtotal) : (Number(inv.total || 0) + Number(inv.discount || 0) - Number(inv.tax || 0));
   var rowsHtml = its.map(function(it){
     var q = Number(it.qty || 0);
@@ -2190,7 +2190,7 @@ function buildPrintableReceiptHtml(inv){
   var ftrHtml = '<div class="ftr-bar"><span dir="ltr" style="color:#1d4ed8;font-weight:900">MAVRO GOLD</span> • تصميم وتطوير م. عمر الخولي • <span dir="ltr">01147201996</span></div>';
   var singleBox = inv._docType === "wallet" ? (function(){
     var wSrv = inv._walletService || inv._walletTxLabel || (its[0] && its[0].name) || "معاملة شحن";
-    var wNam = inv._walletName || payLbl || "محفظة / فوري";
+    var wNam = inv._walletName || payLbl || "محفظة إلكترونية";
     var wPhn = inv._walletPhone || "";
     var wAmt = Number(inv._walletAmount != null ? inv._walletAmount : sub);
     var wFee = Number(inv._walletFee != null ? inv._walletFee : (inv.tax || 0));
@@ -2306,7 +2306,7 @@ function renderThermalReceiptBase64(inv, paperWidthMm){
   var rowH = Math.max(28, Math.round(42 * scale));
   if (inv._docType === "wallet") {
     var wSrvT = inv._walletService || inv._walletTxLabel || (its[0] && its[0].name) || "معاملة شحن";
-    var wNamT = inv._walletName || inv.paymentMethod || "محفظة / فوري";
+    var wNamT = inv._walletName || inv.paymentMethod || "محفظة إلكترونية";
     var wPhnT = inv._walletPhone || "";
     var wAmtT = Number(inv._walletAmount != null ? inv._walletAmount : (inv.subtotal || 0));
     var wFeeT = Number(inv._walletFee != null ? inv._walletFee : (inv.tax || 0));
@@ -10243,14 +10243,14 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         _walletTxLabel: noReverse(t.serviceLabel || t.txType || "معاملة شحن"),
         _walletTxAmt: num(amt),
         _walletService: noReverse(t.serviceLabel || t.txType || "معاملة شحن"),
-        _walletName: t.walletName || "محفظة / فوري",
+        _walletName: t.walletName || "محفظة إلكترونية",
         _walletPhone: t.customerPhone || "",
         _walletAmount: amt,
         _walletFee: fee,
         _walletTotal: totDue,
         invoiceNumber: "WAL-" + String(t.id || "").slice(-6).toUpperCase(),
         status: t.status === "cancelled" ? "cancelled" : "completed",
-        paymentMethod: t.walletName || "محفظة / فوري",
+        paymentMethod: t.walletName || "محفظة إلكترونية",
         cashierName: t.cashierName || (state.user && (state.user.fullName || state.user.username)) || "مدير النظام",
         items: its,
         subtotal: amt,
@@ -10277,7 +10277,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         var wLines = [
           "💳 إيصال دفع إلكتروني — " + (rm.status === "cancelled" ? "عملية ملغاة" : "عملية ناجحة"),
           "الخدمة: " + (rm._walletService || rm._walletTxLabel || "معاملة شحن"),
-          "الوسيلة: " + (rm._walletName || rm.paymentMethod || "محفظة / فوري")
+          "الوسيلة: " + (rm._walletName || rm.paymentMethod || "محفظة إلكترونية")
         ];
         if (rm._walletPhone) wLines.push("رقم العميل / العداد: " + rm._walletPhone);
         if (getWalletShowRef()) wLines.push("رقم المرجع (Ref): " + (rm.invoiceNumber || "—"));
@@ -10503,7 +10503,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       if (rm._docType === "wallet") {
         var curW = (state.settings && state.settings.currency) || "ج.م";
         var wSrvP = rm._walletService || rm._walletTxLabel || ((rm.items && rm.items[0] && rm.items[0].name) || "معاملة شحن");
-        var wNamP = rm._walletName || rm.paymentMethod || "محفظة / فوري";
+        var wNamP = rm._walletName || rm.paymentMethod || "محفظة إلكترونية";
         var wPhnP = rm._walletPhone || "";
         var wAmtP = Number(rm._walletAmount != null ? rm._walletAmount : (rm.subtotal || 0));
         var wFeeP = Number(rm._walletFee != null ? rm._walletFee : (rm.tax || 0));
@@ -20017,7 +20017,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
       var itemsList = Array.isArray(rm.items) ? rm.items : [];
       var curLbl = (state.settings && state.settings.currency) || "ج.م";
       var isSpecialDoc = (rm._docType === "purchase" || rm._docType === "wallet");
-      var payLabel = rm._docType === "wallet" ? esc(rm.paymentMethod || "محفظة / فوري") : rm.paymentMethod === "instapay" ? "إنستاباي" : (rm.paymentMethod === "vodafone" || rm.paymentMethod === "vodafone_cash") ? "فودافون كاش" : rm.paymentMethod === "card" ? "فيزا / كارت" : rm.paymentMethod === "credit" ? "آجل" : (rm.paymentMethod === "mixed" || rm.paymentMethod === "split") ? "دفع مختلط" : "نقدي (كاش)";
+      var payLabel = rm._docType === "wallet" ? esc(rm.paymentMethod || "محفظة إلكترونية") : rm.paymentMethod === "instapay" ? "إنستاباي" : (rm.paymentMethod === "vodafone" || rm.paymentMethod === "vodafone_cash") ? "فودافون كاش" : rm.paymentMethod === "card" ? "فيزا / كارت" : rm.paymentMethod === "credit" ? "آجل" : (rm.paymentMethod === "mixed" || rm.paymentMethod === "split") ? "دفع مختلط" : "نقدي (كاش)";
       var canReturn = !isPos && !isSpecialDoc && rm.status !== "returned" && rm.status !== "cancelled";
       var closeAct = isPos ? "_mavro.posCloseReceipt()" : "_mavro.closeModals()";
       var printSrc = isPos ? "pos" : "receipt";
@@ -20050,7 +20050,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
         '</div>' +
         (rm._docType === "wallet" ? (function(){
           var wSrvM = rm._walletService || rm._walletTxLabel || (itemsList[0] && itemsList[0].name) || "معاملة شحن";
-          var wNamM = rm._walletName || payLabel || "محفظة / فوري";
+          var wNamM = rm._walletName || payLabel || "محفظة إلكترونية";
           var wPhnM = rm._walletPhone || "";
           var wAmtM = Number(rm._walletAmount != null ? rm._walletAmount : subVal);
           var wFeeM = Number(rm._walletFee != null ? rm._walletFee : (rm.tax || 0));
@@ -20627,8 +20627,7 @@ function escJs(s){ return esc(String(s==null?"":s).replace(/\\/g,"\\\\").replace
             : '') +
           ((_optTaxM && _rawTaxM > 0) ? '<div style="margin-top:7px"><button type="button" onclick="_mavro.posToggleApplyTax()" style="width:100%;padding:8px 11px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:11.5px;font-weight:900;border:1.5px solid '+(state.posApplyTax?'#10b981':'var(--brd)')+';background:'+(state.posApplyTax?'rgba(16,185,129,.18)':'var(--sub)')+';color:'+(state.posApplyTax?'var(--green)':'var(--txt)')+'"><span>🧾 '+(state.posApplyTax?'تم تفعيل الضريبة ('+_rawTaxM+'%)':'إضافة ضريبة القيمة المضافة ('+_rawTaxM+'%)')+'</span><span>'+(state.posApplyTax?'✓ مفعّلة (+ '+num(t.taxAmt)+' '+esc(cur)+')':'اختياري')+'</span></button></div>' : '') +
         '</div>' +
-        '<div style="font-size:10px;color:var(--mut);font-weight:700;margin-top:5px;text-align:center">💡 سعر القطعة يشمل مصنعيتها المسجلة — اكتب المصنعية أعلاه فقط عند إضافة مصنعية إضافية</div>' +
-        '<div id="mPosGoldBreakdown" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:5px;padding:6px 4px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);flex-shrink:0">' +
+        '<div id="mPosGoldBreakdown" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:8px;padding:6px 4px;border-radius:10px;background:var(--sub);border:1px solid var(--brd);flex-shrink:0">' +
           '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">'+_mavro._goldMetalLabel(cartArr)+'</div><div style="font-size:12px;font-weight:900">'+num(t.sub)+'</div></div>' +
           '<div style="text-align:center;border-inline-end:1px solid var(--brd);padding:0 4px"><div style="font-size:10px;color:var(--amber);font-weight:800">المصنعية</div><div style="font-size:12px;font-weight:900;color:var(--green)">+'+num(t.makingFee)+'</div></div>' +
           '<div style="text-align:center;padding:0 4px"><div style="font-size:10px;color:var(--mut);font-weight:800">الدمغة</div><div style="font-size:12px;font-weight:900">+'+num(t.stampFee)+'</div></div>' +
@@ -21930,5 +21929,3 @@ if(!window.__mavroNoWheelNumberGuard){window.__mavroNoWheelNumberGuard=true;docu
 </script>
 </body>
 </html>
-
-<!-- MAVRO-OTA-SIG:1f8Y__27a61ru548U1u3iHgIO2GiqBMfYK8CxkI8QZ2FvFcIJOuRGchjBWUOIul_7hApNxl39sk0QV2NJg2yBw -->
